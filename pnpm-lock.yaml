@@ -165,9 +165,6 @@ importers:
 
   examples/support-agent:
     dependencies:
-      '@agentscope/evals':
-        specifier: workspace:*
-        version: link:../../packages/evals
       '@agentscope/schema':
         specifier: workspace:*
         version: link:../../packages/schema
@@ -177,6 +174,24 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.16.0
         version: 1.16.0(zod@4.6.7)
+
+  packages/cli:
+    dependencies:
+      '@agentscope/evals':
+        specifier: workspace:*
+        version: link:../evals
+      '@agentscope/schema':
+        specifier: workspace:*
+        version: link:../schema
+      '@agentscope/sdk':
+        specifier: workspace:*
+        version: link:../sdk-ts
+      '@anthropic-ai/sdk':
+        specifier: ^1.16.0
+        version: 1.16.0(zod@4.6.7)
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
 
   packages/db:
     dependencies:

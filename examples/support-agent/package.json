@@ -5,13 +5,11 @@
   "type": "module",
   "scripts": {
     "start": "tsx --env-file=../../.env src/index.ts",
-    "typecheck": "tsc -p tsconfig.json",
-    "eval": "tsx --env-file=../../.env src/eval.ts"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@agentscope/sdk": "workspace:*",
     "@anthropic-ai/sdk": "^1.16.0",
-    "@agentscope/evals": "workspace:*",
     "@agentscope/schema": "workspace:*"
   }
 }

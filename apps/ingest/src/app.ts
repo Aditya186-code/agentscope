@@ -23,6 +23,12 @@ export interface AppDeps {
   enqueueExperiment: (job: ExperimentJob) => Promise<void>;
   /** A dataset's items by name (for `agentscope eval run`), or null. */
   getDataset: (projectId: string, name: string) => Promise<DatasetPayload | null>;
+  /** Newest experiment on a dataset (by name), optionally on a branch: the CI baseline. */
+  getBaseline: (
+    projectId: string,
+    dataset: string,
+    branch?: string,
+  ) => Promise<BaselinePayload | null>;
   /** Maps a request to a project id (via its API key), or null if unauthorized. */
   resolveProjectId: (req: Request) => Promise<string | null>;
 }
@@ -31,6 +37,14 @@ export interface DatasetPayload {
   id: string;
   name: string;
   items: { id: string; input: unknown; expected: unknown }[];
+}
+
+export interface BaselinePayload {
+  id: string;
+  name: string;
+  branch: string | null;
+  gitSha: string | null;
+  results: unknown[];
 }
 
 /** Built as a factory so tests can inject fake dependencies. */
@@ -105,6 +119,16 @@ export function createApp(deps: AppDeps) {
       return c.json({ id: parsed.data.id }, 202);
     },
   );
+
+  app.get("/v1/experiments/latest", async (c) => {
+    const projectId = await deps.resolveProjectId(c.req.raw);
+    if (!projectId) return c.json({ error: "unauthorized" }, 401);
+    const dataset = c.req.query("dataset");
+    if (!dataset) return c.json({ error: "dataset query param required" }, 400);
+    const exp = await deps.getBaseline(projectId, dataset, c.req.query("branch") || undefined);
+    if (!exp) return c.json({ error: "not_found" }, 404);
+    return c.json(exp);
+  });
 
   app.get("/v1/datasets/:name", async (c) => {
     const projectId = await deps.resolveProjectId(c.req.raw);

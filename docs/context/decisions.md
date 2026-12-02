@@ -62,6 +62,11 @@ Verified against code as of Week 4. One bullet per decision; add new ones at the
 - `dataset_items.seq` (bigserial) orders items; `created_at` can't (same ms in bulk inserts).
 - Client components must not import zod (`@agentscope/schema`): +30 KB. Use `lib/eval-format.ts`, not `lib/evals.ts`.
 
+## CLI / CI (Week 6)
+- SDK trace context is a process-global AsyncLocalStorage (`Symbol.for("agentscope.context")`): spans from any AgentScope instance nest under the CLI's eval trace.
+- Baseline is fetched before upload (never compares with itself). Compare uses only scorers both runs have; judge scorers are dropped (not scored 0) without a judge.
+- Fail-on value: unsigned = absolute, signed = delta, `%` = relative. Exit 0 pass / 1 rule broke / 2 error.
+
 ## Tooling
 
 - Biome (not ESLint/Prettier), `recommended` preset, line width 100, double quotes, organize-imports on; ignores `docs/product`, `next-env.d.ts`. Suppress with `// biome-ignore lint/<group>/<rule>: <reason>` (existing uses: a11y rules on keyboard-driven rows/charts, array-index keys on static lists). `pnpm format` fixes formatting + import order.

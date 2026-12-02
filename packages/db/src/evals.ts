@@ -279,6 +279,28 @@ export async function getExperiment(db: Db, projectId: string, id: string) {
   return { ...experiment.e, datasetName: experiment.datasetName, results };
 }
 
+/** Newest experiment on a dataset (optionally on a branch), with results: the CI baseline. */
+export async function latestExperiment(
+  db: Db,
+  projectId: string,
+  opts: { datasetId: string; branch?: string; excludeId?: string },
+) {
+  const [row] = await db
+    .select({ id: experiments.id })
+    .from(experiments)
+    .where(
+      and(
+        eq(experiments.projectId, projectId),
+        eq(experiments.datasetId, opts.datasetId),
+        opts.branch ? eq(experiments.branch, opts.branch) : undefined,
+        opts.excludeId ? sql`${experiments.id} <> ${opts.excludeId}` : undefined,
+      ),
+    )
+    .orderBy(desc(experiments.createdAt))
+    .limit(1);
+  return row ? getExperiment(db, projectId, row.id) : null;
+}
+
 export async function deleteExperiment(db: Db, projectId: string, id: string) {
   const rows = await db
     .delete(experiments)
