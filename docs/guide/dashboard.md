@@ -78,9 +78,16 @@ Payloads are not part of the page load. The inspector fetches them from `/api/tr
 
 The selected span is kept in the URL as `?span=<id>`, so a link opens the trace with that span selected.
 
+**Replay from here (LLM spans):** opens a dialog prefilled with the call's system prompt, model and max tokens. Edit any of them and press **Replay with changes** (`⌘↵`). The worker re-sends that call through the project's Anthropic key, then keeps the agent loop going: each tool call whose name + arguments match one in the original run gets the recorded result; a call the original never made stops the replay with status **diverged**. Replays are saved as new traces tagged `replay` (at most 10 model turns). Only the fields you changed are sent, so untouched prompt blocks (and their `cache_control`) stay as they were.
+
+### Compare (`/compare?a=<original>&b=<replay>`)
+
+Opened automatically after starting a replay, or via **Compare with original →** on a replay trace. Two columns: the original from the replayed step onward, and the replay. Each step shows its type, model or tool name, text output (tool calls as `→ name(args)`), tokens, cost and duration; the replay column header shows deltas (red = more, green = less). Replayed tool steps are marked **recorded result** or **not in original run**. Status at the top: Running…, Completed, Diverged, Hit turn limit or Failed (with the reason). The page refreshes every 1.5 s until the replay finishes.
+
 ### Settings (`/settings`)
 
 - **API keys:** create a key with a name. The full key is shown **once**, with a Copy button and a ready-to-paste snippet (env vars with the key and ingest URL filled in, plus SDK code). Only a SHA-256 hash is stored. The table lists each key's prefix, created and last-used times, and status. **Revoke…** asks for an inline confirmation; revoked keys stay listed in grey and stop working immediately.
+- **Model provider:** this project's Anthropic API key, used only for replays. Write-only: after saving you see `•••• last4`; **Replace** or **Remove** it. Stored AES-256-GCM encrypted (key from `AGENTSCOPE_ENCRYPTION_KEY`, else derived from `BETTER_AUTH_SECRET`). Optional base URL (https; `http://localhost` allowed outside production, which the e2e test uses for a fake API).
 - **Project:** organisation, project name, project ID and the ingest URL (`AGENTSCOPE_PUBLIC_INGEST_URL`, default `http://localhost:4000`).
 
 All changes are server actions that re-check the session and only touch the current project.
@@ -124,4 +131,4 @@ Shortcuts on the list and trace pages are ignored while you're typing in a text 
 
 ## Planned
 
-- Replay from a step and run diff: week 4. Datasets and experiments: week 5.
+- Datasets, scorers and experiments: week 5.

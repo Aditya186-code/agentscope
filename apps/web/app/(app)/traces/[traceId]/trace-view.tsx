@@ -1,9 +1,15 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fmtCost, fmtDuration, fmtTokens } from "@/lib/format";
+
+// Loaded only when someone opens it.
+const ReplayDialog = dynamic(() => import("./replay-dialog").then((m) => m.ReplayDialog), {
+  ssr: false,
+});
 
 export interface ViewSpan {
   id: string;
@@ -59,10 +65,13 @@ export function TraceView({
   traceId,
   spans,
   initialSpanId,
+  replayOf,
 }: {
   traceId: string;
   spans: ViewSpan[];
   initialSpanId: string | null;
+  /** Set on replay traces: the trace this one replays. */
+  replayOf?: string | null;
 }) {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -193,6 +202,14 @@ export function TraceView({
         <Stat k="tokens" v={fmtTokens(totals.tokens)} />
         <Stat k="cost" v={fmtCost(totals.cost)} />
         {root?.userId && <Stat k="user" v={root.userId} />}
+        {replayOf && (
+          <Link
+            href={`/compare?a=${encodeURIComponent(replayOf)}&b=${encodeURIComponent(traceId)}`}
+            className="text-accent hover:underline text-[12px]"
+          >
+            Compare with original →
+          </Link>
+        )}
         <span
           className="ml-auto font-mono text-[11px] text-faint truncate max-w-[220px]"
           title={traceId}
@@ -303,6 +320,7 @@ function Inspector({ traceId, span }: { traceId: string; span: ViewSpan }) {
   const [payload, setPayload] = useState<Payload | null>(payloadCache.get(key) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
+  const [replaying, setReplaying] = useState(false);
 
   useEffect(() => {
     const cached = payloadCache.get(key);
@@ -343,7 +361,25 @@ function Inspector({ traceId, span }: { traceId: string; span: ViewSpan }) {
           {span.status === "error" && (
             <span className="text-[11px] font-mono text-error">error</span>
           )}
+          {isLlm && payload && span.end != null && (
+            <button
+              type="button"
+              onClick={() => setReplaying(true)}
+              className="ml-auto shrink-0 h-7 px-2.5 rounded-md border border-line hover:border-accent hover:text-accent text-[12px] font-medium"
+              title="Edit the prompt or model and re-run from this step"
+            >
+              ↻ Replay from here
+            </button>
+          )}
         </div>
+        {replaying && payload && (
+          <ReplayDialog
+            traceId={traceId}
+            spanId={span.id}
+            input={payload.input}
+            onClose={() => setReplaying(false)}
+          />
+        )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12px]">
           <Meta k="Duration" v={fmtDuration(dur)} />
           {span.model && <Meta k="Model" v={span.model} />}

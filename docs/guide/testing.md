@@ -10,7 +10,7 @@ Runs, in order:
 2. `pnpm typecheck`: `tsc` in every package (via Turborepo).
 3. `pnpm test`: `vitest run` in every package that has a `test` script (via Turborepo).
 
-Run it before every commit. It needs local infra (`pnpm infra:up`) because the `packages/db` tests use a real Postgres.
+Run it before every commit. It needs local infra (`pnpm infra:up`) because the `packages/db` tests use a real Postgres and ClickHouse (every `SpanStore` test runs against both stores).
 
 Useful variations:
 
@@ -23,16 +23,17 @@ pnpm --filter @agentscope/ingest exec vitest   # watch mode for one package
 
 Tests sit next to the code as `*.test.ts`.
 
-| Package / app      | Files                                                                                       | Covers                                                                                                                                                                    | Needs infra |
-| ------------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| `packages/schema`  | `src/span.test.ts`                                                                          | event and batch validation, limits, defaults                                                                                                                              | no          |
-| `packages/pricing` | `src/cost.test.ts`                                                                          | price lookup, model id normalisation, cache pricing, unknown models                                                                                                       | no          |
-| `packages/sdk-ts`  | `src/client.test.ts`                                                                        | nesting, concurrency, errors, batching, queue cap, `wrapAnthropic`, sampling, redaction, error capture. Every batch the SDK sends is validated against the server schema. | no          |
-| `apps/ingest`      | `src/app.test.ts`                                                                           | `/health` 200/503, `/v1/ingest` 202/400/401/413/503, bearer parsing. Uses injected fakes (`createApp(deps)`).                                                             | no          |
-| `apps/worker`      | `src/process.test.ts`                                                                       | micro-batching: one write per project, flush when full, only failed jobs fail                                                                                             | no          |
-| `apps/web`         | `lib/filters.test.ts`, `app/(app)/palette/commands.test.ts`                                 | URL filter parsing, palette ranking                                                                                                                                       | no          |
-| `packages/db`      | `src/merge.test.ts`                                                                         | start/end merging, truncation, cost on write                                                                                                                              | no          |
-| `packages/db`      | `src/api-keys.test.ts`, `span-store.test.ts`, `trace-filters.test.ts`, `workspaces.test.ts` | key resolver and cache, span writes/reads, trace filters, workspace provisioning and project isolation                                                                    | **yes**     |
+| Package / app      | Files                                                                                                                | Covers                                                                                                                                                                    | Needs infra |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `packages/schema`  | `src/span.test.ts`                                                                                                   | event and batch validation, limits, defaults                                                                                                                              | no          |
+| `packages/pricing` | `src/cost.test.ts`                                                                                                   | price lookup, model id normalisation, cache pricing, unknown models                                                                                                       | no          |
+| `packages/sdk-ts`  | `src/client.test.ts`                                                                                                 | nesting, concurrency, errors, batching, queue cap, `wrapAnthropic`, sampling, redaction, error capture. Every batch the SDK sends is validated against the server schema. | no          |
+| `apps/ingest`      | `src/app.test.ts`                                                                                                    | `/health` 200/503, `/v1/ingest` 202/400/401/413/503, bearer parsing. Uses injected fakes (`createApp(deps)`).                                                             | no          |
+| `apps/worker`      | `src/process.test.ts`, `src/replay.test.ts`                                                                          | micro-batching: one write per project, flush when full, only failed jobs fail; replay job writes a closed trace, missing key/non-LLM errors                               | no          |
+| `apps/web`         | `lib/filters.test.ts`, `lib/overview.test.ts`, `lib/compare.test.ts`, `palette/commands.test.ts`                     | URL filter parsing, overview ranges, replay/original alignment, palette ranking                                                                                           | no          |
+| `packages/replay`  | `src/index.test.ts`                                                                                                  | tool-result recording, edits, completed/diverged/max_turns/error                                                                                                          | no          |
+| `packages/db`      | `src/merge.test.ts`                                                                                                  | start/end merging, truncation, cost on write                                                                                                                              | no          |
+| `packages/db`      | `src/api-keys.test.ts`, `span-store.test.ts`, `trace-filters.test.ts`, `workspaces.test.ts`, `provider-keys.test.ts` | key resolver and cache, span writes/reads, trace filters, overview, workspace provisioning and project isolation, provider-key encryption                                 | **yes**     |
 
 ### The `agentscope_test` database
 
@@ -48,13 +49,14 @@ Each test run creates fresh projects, so nothing needs truncating. If Postgres i
 
 Playwright tests in `e2e/tests/`, configured in `e2e/playwright.config.ts`. Only critical flows are covered:
 
-| Test (file)                                                                                         | Checks                                                               |
-| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| signed-out visitors are sent to login (`auth.spec.ts`)                                              | protected pages redirect                                             |
-| sign up, sign out, wrong password, sign back in (`auth.spec.ts`)                                    | the login form end to end                                            |
-| create key → ingest → find the trace → inspect the failing step → revoke key (`trace-flow.spec.ts`) | the full product loop, including that a revoked key gets 401 quickly |
-| projects are isolated and the ⌘K palette switches between them (`trace-flow.spec.ts`)               | project scoping and switching                                        |
-| ⌘K palette: filter preset, free-text search, Esc (`trace-flow.spec.ts`)                             | palette behaviour                                                    |
+| Test (file)                                                                                         | Checks                                                                                       |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| signed-out visitors are sent to login (`auth.spec.ts`)                                              | protected pages redirect                                                                     |
+| sign up, sign out, wrong password, sign back in (`auth.spec.ts`)                                    | the login form end to end                                                                    |
+| create key → ingest → find the trace → inspect the failing step → revoke key (`trace-flow.spec.ts`) | the full product loop, including that a revoked key gets 401 quickly                         |
+| projects are isolated and the ⌘K palette switches between them (`trace-flow.spec.ts`)               | project scoping and switching                                                                |
+| ⌘K palette: filter preset, free-text search, Esc (`trace-flow.spec.ts`)                             | palette behaviour                                                                            |
+| replay from an LLM step with an edited prompt, then compare (`replay.spec.ts`)                      | provider key → replay dialog → worker → compare page, against a fake streaming Anthropic API |
 
 How it runs:
 

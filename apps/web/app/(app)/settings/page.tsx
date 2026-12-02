@@ -1,15 +1,20 @@
-import { listApiKeys } from "@agentscope/db";
+import { listApiKeys, listProviderKeys } from "@agentscope/db";
 import type { Metadata } from "next";
 import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { KeysPanel } from "./keys-panel";
+import { ProviderKeyPanel } from "./provider-key-panel";
 
 export const metadata: Metadata = { title: "Settings · AgentScope" };
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const { project } = await requireContext();
-  const keys = await listApiKeys(db, project.projectId);
+  const [keys, providerKeys] = await Promise.all([
+    listApiKeys(db, project.projectId),
+    listProviderKeys(db, project.projectId),
+  ]);
+  const anthropic = providerKeys.find((k) => k.provider === "anthropic");
   const endpoint = process.env.AGENTSCOPE_PUBLIC_INGEST_URL ?? "http://localhost:4000";
 
   return (
@@ -41,6 +46,28 @@ export default async function SettingsPage() {
               lastUsedAt: k.lastUsedAt?.toISOString() ?? null,
               revokedAt: k.revokedAt?.toISOString() ?? null,
             }))}
+          />
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-[14px] font-semibold">Model provider</h2>
+            <p className="text-muted max-w-[65ch]">
+              Replays re-run your agent&apos;s LLM calls with this key, billed to your Anthropic
+              account. It&apos;s encrypted at rest (AES-256-GCM), only decrypted by the worker when
+              a replay runs, and never shown again.
+            </p>
+          </div>
+          <ProviderKeyPanel
+            current={
+              anthropic
+                ? {
+                    last4: anthropic.last4,
+                    baseUrl: anthropic.baseUrl,
+                    updatedAt: anthropic.updatedAt.toISOString(),
+                  }
+                : null
+            }
           />
         </section>
 

@@ -24,17 +24,17 @@
 
 ## Measured (laptop, ClickHouse, `pnpm dev` running)
 
-| Check                                  | Result               | Budget          |
-| -------------------------------------- | -------------------- | --------------- |
-| Ingest p99 at a steady 2,000 spans/s   | 7–11 ms              | < 20 ms ✓       |
-| Ingest accepted at saturation          | 55k spans/s          | ≥ 1k spans/s ✓  |
-| Worker → ClickHouse                    | ~24k spans/s         | (Postgres ~8k)  |
-| Trace list, 1M spans (newest / page 20)| 53 / 56 ms           | < 200 ms ✓      |
-| Filtered list (errors + model + 24h)   | 42 ms                | < 200 ms ✓      |
-| Search                                 | 32 ms                | < 200 ms ✓      |
-| Overview 24h / 30d                     | 57 / 63 ms           | < 200 ms ✓      |
-| Trace detail                           | 14 ms                | < 200 ms ✓      |
-| First-load JS (overview/traces)        | 141 KB gz            | < 150 KB ✓      |
+| Check                                   | Result       | Budget         |
+| --------------------------------------- | ------------ | -------------- |
+| Ingest p99 at a steady 2,000 spans/s    | 7–11 ms      | < 20 ms ✓      |
+| Ingest accepted at saturation           | 55k spans/s  | ≥ 1k spans/s ✓ |
+| Worker → ClickHouse                     | ~24k spans/s | (Postgres ~8k) |
+| Trace list, 1M spans (newest / page 20) | 53 / 56 ms   | < 200 ms ✓     |
+| Filtered list (errors + model + 24h)    | 42 ms        | < 200 ms ✓     |
+| Search                                  | 32 ms        | < 200 ms ✓     |
+| Overview 24h / 30d                      | 57 / 63 ms   | < 200 ms ✓     |
+| Trace detail                            | 14 ms        | < 200 ms ✓     |
+| First-load JS (overview/traces)         | 141 KB gz    | < 150 KB ✓     |
 
 The first version of the ClickHouse list query took 235 ms at 1M spans: it aggregated every trace before picking 50. Now it finds the page's ids from root rows first, then loads details for those 50 only.
 

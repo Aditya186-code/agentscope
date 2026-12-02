@@ -2,13 +2,23 @@ import {
   createClickHouse,
   createDb,
   createSpanStore,
+  getProviderKey,
   projects,
   purgeDeletedProjects,
   spanStoreKind,
 } from "@agentscope/db";
-import { INGEST_QUEUE, type IngestJob, workerConnection } from "@agentscope/queue";
+import {
+  INGEST_QUEUE,
+  type IngestJob,
+  REPLAY_QUEUE,
+  type ReplayJob,
+  workerConnection,
+} from "@agentscope/queue";
+import type { ModelResponse, Request } from "@agentscope/replay";
+import Anthropic from "@anthropic-ai/sdk";
 import { UnrecoverableError, Worker } from "bullmq";
 import { createBatcher } from "./process.ts";
+import { runReplayJob } from "./replay.ts";
 
 const { DATABASE_URL, REDIS_URL, WORKER_CONCURRENCY = "64" } = process.env;
 if (!DATABASE_URL || !REDIS_URL) {
@@ -16,7 +26,8 @@ if (!DATABASE_URL || !REDIS_URL) {
 }
 
 const { db, client: sql } = createDb(DATABASE_URL, { max: 10 });
-const batcher = createBatcher(createSpanStore(db));
+const store = createSpanStore(db);
+const batcher = createBatcher(store);
 
 // High concurrency is cheap here: jobs mostly wait in the batcher for a shared write.
 const worker = new Worker<IngestJob>(
@@ -36,6 +47,37 @@ const worker = new Worker<IngestJob>(
     concurrency: Number(WORKER_CONCURRENCY),
   },
 );
+
+// Replays: re-run an LLM step with the project's own provider key (decrypted here only).
+const replayWorker = new Worker<ReplayJob>(
+  REPLAY_QUEUE,
+  async (job) =>
+    runReplayJob(job.data, {
+      store,
+      modelFor: async (projectId) => {
+        const key = await getProviderKey(db, projectId, "anthropic");
+        if (!key) return null;
+        const client = new Anthropic({
+          apiKey: key.apiKey,
+          baseURL: key.baseUrl ?? undefined,
+          maxRetries: 2,
+        });
+        // Streaming + finalMessage: no request timeouts on long generations.
+        return async (req: Request) => {
+          const params = req as never;
+          const msg = req.betas
+            ? await client.beta.messages.stream(params).finalMessage()
+            : await client.messages.stream(params).finalMessage();
+          return msg as unknown as ModelResponse;
+        };
+      },
+    }),
+  { connection: workerConnection(REDIS_URL), concurrency: 4 },
+);
+replayWorker.on("completed", (job, r) =>
+  console.log(`replay ${job.data.replayTraceId}: ${r.status}${r.reason ? ` (${r.reason})` : ""}`),
+);
+replayWorker.on("failed", (job, err) => console.warn(`replay ${job?.id} crashed: ${err.message}`));
 
 // One summary line per 10 s of activity, not one per job.
 let done = 0;
@@ -73,7 +115,7 @@ console.log(
 );
 
 const shutdown = async () => {
-  await worker.close();
+  await Promise.all([worker.close(), replayWorker.close()]);
   await batcher.flush();
   await sql.end();
   process.exit(0);

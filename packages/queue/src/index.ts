@@ -3,6 +3,41 @@ import { Queue, type QueueOptions } from "bullmq";
 import { Redis } from "ioredis";
 
 export const INGEST_QUEUE = "ingest";
+export const REPLAY_QUEUE = "replay";
+
+/** "Replay from this step": run by the worker, written as a new trace. */
+export interface ReplayJob {
+  projectId: string;
+  /** Original trace and the LLM span to replay from. */
+  traceId: string;
+  spanId: string;
+  edits: { system?: string; model?: string; maxTokens?: number };
+  /** Pre-assigned so the UI can open the replay right away. */
+  replayTraceId: string;
+}
+
+/** Producer for replay jobs (web). One attempt: a replay costs money; the user retries. */
+export function createReplayQueue(redisUrl: string) {
+  const connection = new Redis(redisUrl, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
+  const queue = new Queue<ReplayJob>(REPLAY_QUEUE, {
+    connection,
+    defaultJobOptions: {
+      attempts: 1,
+      removeOnComplete: { count: 500 },
+      removeOnFail: { count: 500 },
+    },
+  });
+  return {
+    queue,
+    enqueue: async (job: ReplayJob) => {
+      await queue.add("replay", job, { jobId: job.replayTraceId });
+    },
+    close: async () => {
+      await queue.close();
+      connection.disconnect();
+    },
+  };
+}
 
 /** One validated request from ingest: a batch of span events for one project. */
 export interface IngestJob {

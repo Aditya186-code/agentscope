@@ -2,6 +2,12 @@
 
 Observability + evals for AI agents ("Sentry for agents"). Full plan: `docs/PLAN.md`. Weekly tasks and current focus: `ROADMAP.md` — read it at the start of every session and tick off tasks when done.
 
+## Context for Claude (save tokens)
+
+- Read `docs/context/INDEX.md` (code map + "where to change X") before opening source; `docs/context/decisions.md` before re-deriving a design; `docs/context/PLAN-summary.md` instead of the full plan. Tips: `docs/context/token-tips.md`.
+- Targeted reads: `git grep -n` (plain `grep -r` hits `.next`), then `sed -n a,bp` / Read with offset+limit. Never read `pnpm-lock.yaml`, drizzle `meta/` snapshots, `.next`, `node_modules`.
+- When you add/move a module or make a non-obvious decision, update INDEX.md / decisions.md in the same change (one line each).
+
 ## Stack
 
 pnpm workspaces + Turborepo · TypeScript everywhere · Next.js 16 + Tailwind 4 (apps/web; reads via `SpanStore`; Better Auth email/password login) · Hono (apps/ingest) · BullMQ worker (apps/worker) · Postgres + Drizzle · ClickHouse for spans (`createSpanStore()`: ClickHouse when `CLICKHOUSE_URL` is set, else Postgres) · Redis · Zod schemas in packages/schema · Vitest.
