@@ -9,4 +9,5 @@ export {
   type SpanOptions,
   type SpanUpdate,
 } from "./client.ts";
+export { wrapMcpClient } from "./mcp.ts";
 export { redactKeys } from "./redact.ts";

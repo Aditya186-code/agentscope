@@ -1,7 +1,11 @@
+import { gunzipSync } from "node:zlib";
 import type { ExperimentJob, IngestJob } from "@agentscope/queue";
 import { ExperimentUpload, IngestBatch } from "@agentscope/schema";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { mapOtlp } from "./otlp/map.ts";
+import { decodeTraceRequest } from "./otlp/protobuf.ts";
+import type { ExportTraceServiceRequest } from "./otlp/types.ts";
 
 export type HealthCheck = () => Promise<boolean>;
 
@@ -92,6 +96,56 @@ export function createApp(deps: AppDeps) {
         return c.json({ error: "unavailable", retry: true }, 503);
       }
       return c.json({ accepted: parsed.data.batch.length }, 202);
+    },
+  );
+
+  // OpenTelemetry: OTLP/HTTP traces (protobuf or JSON, optionally gzip). Point an
+  // OTel exporter at <ingest>/v1/traces with "Authorization: Bearer <key>".
+  app.post(
+    "/v1/traces",
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) => c.json({ error: "payload_too_large" }, 413),
+    }),
+    async (c) => {
+      const projectId = await deps.resolveProjectId(c.req.raw);
+      if (!projectId) return c.json({ error: "unauthorized" }, 401);
+      const type = c.req.header("content-type") ?? "";
+      const proto = type.includes("protobuf");
+      let body: Uint8Array = new Uint8Array(await c.req.arrayBuffer());
+      let req: ExportTraceServiceRequest;
+      try {
+        if (c.req.header("content-encoding") === "gzip")
+          body = gunzipSync(body, { maxOutputLength: 4 * MAX_BODY_BYTES });
+        req = proto ? decodeTraceRequest(body) : JSON.parse(new TextDecoder().decode(body));
+      } catch (err) {
+        return c.json({ error: "invalid_otlp", message: String(err).slice(0, 200) }, 400);
+      }
+      const { events, rejected } = mapOtlp(req);
+      try {
+        for (let i = 0; i < events.length; i += 1000)
+          await deps.enqueue({
+            projectId,
+            events: events.slice(i, i + 1000),
+            receivedAt: Date.now(),
+          });
+      } catch (err) {
+        console.error("enqueue failed", err);
+        return c.json({ error: "unavailable", retry: true }, 503);
+      }
+      // ExportTraceServiceResponse: empty on full success.
+      if (proto) return c.body(null, 200, { "content-type": "application/x-protobuf" });
+      return c.json(
+        rejected
+          ? {
+              partialSuccess: {
+                rejectedSpans: rejected,
+                errorMessage: "spans without ids or start time",
+              },
+            }
+          : {},
+        200,
+      );
     },
   );
 

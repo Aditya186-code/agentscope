@@ -1,12 +1,17 @@
 import {
+  alertUrl,
   createClickHouse,
   createDb,
   createSpanStore,
   getProviderKey,
+  latestExperiment,
+  listEnabledAlertRules,
   projects,
   purgeDeletedProjects,
+  recordAlert,
   saveExperiment,
   spanStoreKind,
+  touchAlertRule,
 } from "@agentscope/db";
 import { summarize } from "@agentscope/evals";
 import {
@@ -21,6 +26,8 @@ import {
 import type { ModelResponse, Request } from "@agentscope/replay";
 import Anthropic from "@anthropic-ai/sdk";
 import { UnrecoverableError, Worker } from "bullmq";
+import { eq } from "drizzle-orm";
+import { checkAlerts, checkScoreDrop } from "./alerts.ts";
 import { createBatcher } from "./process.ts";
 import { runReplayJob } from "./replay.ts";
 
@@ -90,7 +97,27 @@ const experimentWorker = new Worker<ExperimentJob>(
     const { projectId, upload } = job.data;
     try {
       const summary = summarize(upload.results);
-      return await saveExperiment(db, projectId, upload, { ...summary });
+      const saved = await saveExperiment(db, projectId, upload, { ...summary });
+      if (saved && upload.datasetId)
+        await checkScoreDrop(
+          { id: upload.id, name: upload.name, overall: summary.overall },
+          {
+            rules: async () => (await rulesFor(projectId)).filter((r) => r.metric === "score_drop"),
+            previous: async () => {
+              const prev = await latestExperiment(db, projectId, {
+                datasetId: upload.datasetId as string,
+                excludeId: upload.id,
+              });
+              const overall = (prev?.summary as { overall?: number | null } | undefined)?.overall;
+              return prev ? { id: prev.id, name: prev.name, overall: overall ?? null } : null;
+            },
+            projectName: () => projectName(projectId),
+            url: (r) => alertUrl(r),
+            record: (r, o) => recordAlert(db, r, o),
+            appUrl: APP_URL,
+          },
+        ).catch((err) => console.warn("score-drop alert failed", err));
+      return saved;
     } catch (err) {
       // Project deleted after the upload was accepted: retrying can't help.
       if ((err as { cause?: { code?: string } }).cause?.code === "23503")
@@ -108,6 +135,40 @@ experimentWorker.on("completed", (job) =>
 experimentWorker.on("failed", (job, err) =>
   console.warn(`experiment ${job?.id} failed (attempt ${job?.attemptsMade}): ${err.message}`),
 );
+
+// ── Alerts ─────────────────────────────────────────────────────────────────
+const APP_URL = process.env.AGENTSCOPE_APP_URL ?? process.env.BETTER_AUTH_URL;
+const rulesFor = async (projectId: string) =>
+  (await listEnabledAlertRules(db)).filter((r) => r.projectId === projectId);
+const projectName = async (projectId: string) => {
+  const [p] = await db
+    .select({ name: projects.name })
+    .from(projects)
+    .where(eq(projects.id, projectId));
+  return p?.name ?? "project";
+};
+const lockConn = workerConnection(REDIS_URL);
+// Every minute; a Redis lock makes sure only one worker replica runs the check.
+setInterval(async () => {
+  const got = await lockConn
+    .set("agentscope:alerts-lock", "1", "PX", 55_000, "NX")
+    .catch(() => null);
+  if (got !== "OK") return;
+  const r = await checkAlerts({
+    rules: () => listEnabledAlertRules(db),
+    totals: async (projectId, since, until) =>
+      (await store.getOverview(projectId, { since, until, bucketSeconds: 86_400 })).totals,
+    projectName,
+    url: (rule) => alertUrl(rule),
+    record: (rule, o) => recordAlert(db, rule, o),
+    touch: (rule, v, now) => touchAlertRule(db, rule, v, now),
+    appUrl: APP_URL,
+  }).catch((err) => {
+    console.warn("alert check failed", err);
+    return { fired: 0, resolved: 0 };
+  });
+  if (r.fired || r.resolved) console.log(`alerts: ${r.fired} fired, ${r.resolved} resolved`);
+}, 60_000).unref();
 
 // One summary line per 10 s of activity, not one per job.
 let done = 0;
@@ -146,6 +207,7 @@ console.log(
 
 const shutdown = async () => {
   await Promise.all([worker.close(), replayWorker.close(), experimentWorker.close()]);
+  lockConn.disconnect();
   await batcher.flush();
   await sql.end();
   process.exit(0);

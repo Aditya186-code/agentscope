@@ -34,14 +34,14 @@ pnpm example:eval --dataset refunds --name "prompt v1"
 SUPPORT_SYSTEM_PROMPT="You are an empathetic…" pnpm example:eval --dataset refunds --name "prompt v2"
 ```
 
-| flag | meaning |
-| --- | --- |
-| `--dataset`, `--entry` | required |
-| `--name` | default `<branch>@<sha7>` |
-| `--concurrency` | default 5 |
-| `--baseline [branch]` | compare with the newest experiment on that branch (`--baseline ""` = newest on the dataset) |
-| `--fail-on` | rules, below; exit code 1 when one breaks |
-| `--summary file.md` | PR-comment markdown · `--json file` full results · `--no-upload` |
+| flag                   | meaning                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------- |
+| `--dataset`, `--entry` | required                                                                                    |
+| `--name`               | default `<branch>@<sha7>`                                                                   |
+| `--concurrency`        | default 5                                                                                   |
+| `--baseline [branch]`  | compare with the newest experiment on that branch (`--baseline ""` = newest on the dataset) |
+| `--fail-on`            | rules, below; exit code 1 when one breaks                                                   |
+| `--summary file.md`    | PR-comment markdown · `--json file` full results · `--no-upload`                            |
 
 Env: `AGENTSCOPE_API_KEY` (required), `AGENTSCOPE_ENDPOINT` (default `http://localhost:4000`), `AGENTSCOPE_APP_URL` (links), `ANTHROPIC_API_KEY`. In GitHub Actions the branch comes from `GITHUB_HEAD_REF` and the sha from `GITHUB_SHA`.
 
@@ -51,11 +51,11 @@ Exit codes: `0` passed · `1` a `--fail-on` rule broke · `2` usage or runtime e
 
 Comma-separated `<metric><op><value>`; metric is `score` (overall), `score:<scorer name>`, `cost`, `latency` (p50), `errors` or `regressions` (items whose score dropped).
 
-| value | meaning | example |
-| --- | --- | --- |
-| unsigned | absolute value of this run | `score<0.8`, `errors>0`, `regressions>0` |
-| signed | change vs baseline | `score<-0.05` (dropped more than 5 points) |
-| `%` | relative change vs baseline | `cost>+20%`, `latency>+50%` |
+| value    | meaning                     | example                                    |
+| -------- | --------------------------- | ------------------------------------------ |
+| unsigned | absolute value of this run  | `score<0.8`, `errors>0`, `regressions>0`   |
+| signed   | change vs baseline          | `score<-0.05` (dropped more than 5 points) |
+| `%`      | relative change vs baseline | `cost>+20%`, `latency>+50%`                |
 
 Baseline rules are skipped (and say so) when there's no baseline yet. Only scorers both runs have are compared.
 
@@ -68,7 +68,7 @@ permissions: { contents: read, pull-requests: write }
 steps:
   - uses: actions/checkout@v4
   # … install your deps …
-  - uses: ./.github/actions/eval        # copy it into your repo, or reference this repo's path
+  - uses: ./.github/actions/eval # copy it into your repo, or reference this repo's path
     with:
       dataset: refunds
       entry: evals/agent.eval.ts

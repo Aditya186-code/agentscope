@@ -156,6 +156,55 @@ export const experimentResults = pgTable(
   (t) => [primaryKey({ columns: [t.experimentId, t.position] })],
 );
 
+/** Alert rules: a metric over a window crosses a threshold → Slack / webhook. */
+export const alertRules = pgTable(
+  "alert_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** error_rate (0–1) · cost_usd · p95_ms · traces · score_drop (points, 0–1) */
+    metric: text("metric")
+      .notNull()
+      .$type<"error_rate" | "cost_usd" | "p95_ms" | "traces" | "score_drop">(),
+    threshold: numeric("threshold", { precision: 18, scale: 6 }).notNull(),
+    windowMinutes: integer("window_minutes").notNull().default(15),
+    /** Minimum traces in the window before error_rate / p95 rules can fire. */
+    minTraces: integer("min_traces").notNull().default(5),
+    cooldownMinutes: integer("cooldown_minutes").notNull().default(60),
+    channel: text("channel").notNull().$type<"slack" | "webhook">(),
+    /** AES-GCM encrypted (Slack webhook URLs are secrets). */
+    encryptedUrl: text("encrypted_url").notNull(),
+    urlHint: text("url_hint").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    state: text("state").notNull().default("ok").$type<"ok" | "firing">(),
+    lastValue: numeric("last_value", { precision: 18, scale: 6 }),
+    lastFiredAt: timestamp("last_fired_at", tz),
+    lastCheckedAt: timestamp("last_checked_at", tz),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [index("alert_rules_project_idx").on(t.projectId)],
+);
+
+export const alertEvents = pgTable(
+  "alert_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ruleId: uuid("rule_id")
+      .notNull()
+      .references(() => alertRules.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    kind: text("kind").notNull().$type<"fired" | "resolved" | "test">(),
+    value: numeric("value", { precision: 18, scale: 6 }),
+    message: text("message").notNull(),
+    delivered: boolean("delivered").notNull(),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [index("alert_events_rule_idx").on(t.ruleId, t.createdAt)],
+);
+
 /**
  * One row per span. start and end events are merged into the same row (upsert),
  * so most columns are nullable: an end event can arrive before its start event.

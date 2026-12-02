@@ -162,9 +162,33 @@ No authentication. Checks Postgres (`select 1`) and Redis (`PING`).
 | `200`  | `{ "status": "ok", "services": { "postgres": "up", "redis": "up" } }`                            |
 | `503`  | `{ "status": "degraded", "services": { "postgres": "up", "redis": "down" } }` (any service down) |
 
-## Planned
+## `POST /v1/traces` (OpenTelemetry)
 
-- `POST /v1/otlp/v1/traces`: OpenTelemetry (GenAI semantic conventions) mapped to the span model. Planned (week 7).
+OTLP/HTTP traces, so any OpenTelemetry-instrumented app can send to AgentScope without our SDK. Accepts `application/x-protobuf` or `application/json`, optionally `Content-Encoding: gzip`, same `Authorization` header and 5 MB limit.
+
+```bash
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/v1/traces
+OTEL_EXPORTER_OTLP_TRACES_HEADERS="Authorization=Bearer as_live_..."
+```
+
+Mapping (OTel GenAI semantic conventions; several generations of attribute names are accepted because the spec is still changing):
+
+| OTel                                                                                                     | AgentScope                               |
+| -------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `gen_ai.operation.name` = chat / text_completion / generate_content, or any span with a `gen_ai.*.model` | `llm` span                               |
+| `gen_ai.operation.name` = execute_tool, or `gen_ai.tool.name`                                            | `tool` span (named after the tool)       |
+| `gen_ai.operation.name` = invoke_agent / create_agent; root spans otherwise                              | `agent` span                             |
+| `gen_ai.operation.name` = embeddings, `db.system`                                                        | `retrieval` span                         |
+| `gen_ai.response.model` / `gen_ai.request.model`                                                         | `model` (cost computed for known models) |
+| `gen_ai.usage.input_tokens` / `output_tokens` / cache tokens (old `prompt_`/`completion_` names too)     | usage                                    |
+| `gen_ai.input.messages` + `gen_ai.system_instructions`, `gen_ai.prompt.N.*`, message events              | `input`                                  |
+| `gen_ai.output.messages`, `gen_ai.completion.N.*`, `gen_ai.choice` events                                | `output`                                 |
+| `gen_ai.tool.call.arguments` / `.result`                                                                 | tool `input` / `output`                  |
+| status `ERROR`, `exception` event                                                                        | `status: "error"`, `Type: message`       |
+| `user.id` / `enduser.id`, `session.id` / `gen_ai.conversation.id`                                        | user, session                            |
+| `gen_ai.provider.name` / `gen_ai.system`, resource `service.name`                                        | provider, `service.name` attribute       |
+
+Other attributes are kept as span attributes (up to 64, values capped at 1 KB). Responses follow OTLP: `200` with an empty body (protobuf) or `{}` (JSON); spans missing ids or a start time are reported in `partialSuccess.rejectedSpans`. `400 invalid_otlp`, `401`, `413`, `503` as for `/v1/ingest`.
 
 ## `GET /v1/datasets/:name`
 

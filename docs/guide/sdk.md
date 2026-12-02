@@ -113,6 +113,20 @@ The wrapper returns the SDK's own promise unchanged, so `.withResponse()` and si
 
 **Not traced:** streaming calls (`stream: true` and `messages.stream()`) pass through untraced. Calls are also untraced when no scope is passed and no `AgentScope` has been created yet. An LLM call made outside any trace becomes its own single-span trace.
 
+## `wrapMcpClient(client, scope?)`
+
+Wraps an MCP client (`@modelcontextprotocol/sdk` `Client`). Every `callTool()` becomes a `tool` span named after the tool, with the arguments as `input`, the result (`structuredContent`, else `content`) as `output`, and `mcp.server` / `mcp.method` attributes. A result with `isError: true` marks the span failed but is returned to your code unchanged, as MCP intends. Other client methods are untouched.
+
+```ts
+import { wrapMcpClient } from "@agentscope/sdk";
+const mcp = wrapMcpClient(new Client({ name: "my-agent", version: "1.0.0" }));
+```
+
+## Other languages and OpenTelemetry
+
+- **Python:** `sdk-python/` (same behaviour: `@scope.trace`, `wrap_anthropic`, `wrap_mcp_session`). See its [README](../../sdk-python/README.md).
+- **Anything with OpenTelemetry:** point the OTLP exporter at `<ingest>/v1/traces` ([ingest API](ingest-api.md#post-v1traces-opentelemetry)).
+
 ## Redaction
 
 `redact(value, info)` runs on every span `input` and `output` after the value is converted to plain JSON and before it is queued. `info` is `{ field: "input" | "output", name, type }`. Return the value to send; its result is made JSON-safe again.

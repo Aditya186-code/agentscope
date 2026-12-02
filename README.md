@@ -1,8 +1,8 @@
 # AgentScope
 
-AgentScope is observability for AI agents: a "Sentry for agents". A small TypeScript SDK records every step of an agent run (the agent itself, each LLM call, each tool call, token usage and dollar cost) and sends it in the background to an ingest API. A Next.js dashboard shows each run as a tree and a timeline, so you can see why a run failed, looped or cost too much. Replay, datasets, evals and CI checks are planned for later weeks (see [ROADMAP.md](ROADMAP.md)).
+AgentScope is observability for AI agents: a "Sentry for agents". A small TypeScript SDK records every step of an agent run (the agent itself, each LLM call, each tool call, token usage and dollar cost) and sends it in the background to an ingest API. A Next.js dashboard shows each run as a tree and a timeline, so you can see why a run failed, looped or cost too much. It also replays any LLM step with edits, runs evals on datasets, gates pull requests in CI and sends alerts (see [ROADMAP.md](ROADMAP.md)).
 
-**Status:** weeks 1–2 are done. Week 3 (queue, worker, ClickHouse, overview page) is done; week 4 (replay & diff) is in progress.
+**Status:** weeks 1–7 are done; week 8 (launch) is in progress.
 
 ## What works today
 
@@ -14,6 +14,10 @@ AgentScope is observability for AI agents: a "Sentry for agents". A small TypeSc
 - **Replay & diff**: on any LLM step, edit the system prompt / model / max tokens and re-run the agent from there. Tool calls reuse the results recorded in the original run; a call the original never made stops the replay as "diverged". Results open side by side with token, cost and duration deltas. Needs an Anthropic key per project (Settings → Model provider, encrypted at rest).
 - **Datasets & experiments**: "+ Dataset" on any span saves it as a test case; datasets support add/edit, JSONL import/export. Experiments (uploaded by `pnpm example:eval`, the CLI from week 6, or `POST /v1/experiments`) are scored with exact / contains / regex / JSON schema / numeric / LLM-judge scorers, and any two can be compared item by item with regressions highlighted.
 - **CLI & CI**: `agentscope eval run` runs your agent over a dataset, uploads the experiment, compares with the baseline branch and fails on rules like `score<-0.05,cost>+20%`; a GitHub Action posts one PR comment with the result.
+- **Python SDK** (`sdk-python/`, no dependencies): `@scope.trace` / `@scope.span` decorators and context managers, `wrap_anthropic`, `wrap_mcp_session`.
+- **OpenTelemetry**: `POST /v1/traces` accepts OTLP/HTTP (protobuf or JSON) and maps the OTel GenAI conventions, so OpenLLMetry / OpenInference / any OTel app works without our SDK.
+- **MCP**: `wrapMcpClient()` (TS) and `wrap_mcp_session()` (Python) record each MCP tool call as a tool span.
+- **Alerts**: error rate, cost, p95, volume and eval score drop → Slack or any webhook, with cooldown and "resolved" messages.
 - **Pricing table** for current Claude models; unknown models get no cost instead of a guess.
 
 ## Quickstart (about 5 minutes)

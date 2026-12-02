@@ -2,7 +2,7 @@
 
 Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
 
-**Current focus:** Week 7 — breadth (OTLP, Python SDK, MCP, alerts). Day logs: `docs/log/`
+**Current focus:** Week 8 — launch (deploy configs, docs site, landing, onboarding). Day logs: `docs/log/`
 
 ---
 
@@ -68,10 +68,10 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 
 ## Week 7 — Breadth
 
-- [ ] OTLP endpoint mapping OTel GenAI semantic conventions
-- [ ] Python SDK (decorator `@trace`, Anthropic wrapper)
-- [ ] MCP tool call instrumentation
-- [ ] Alerts: error rate / cost / score drop → Slack webhook
+- [x] OTLP endpoint mapping OTel GenAI semantic conventions
+- [x] Python SDK (decorator `@trace`, Anthropic wrapper)
+- [x] MCP tool call instrumentation
+- [x] Alerts: error rate / cost / score drop → Slack webhook
 - **Demo:** a Python agent and an OTel-instrumented app both show up; Slack alert fires
 
 ## Week 8 — Launch

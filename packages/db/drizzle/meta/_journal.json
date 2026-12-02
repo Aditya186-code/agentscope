@@ -29,6 +29,13 @@
       "when": 1796227517269,
       "tag": "0003_datasets_experiments",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796228947716,
+      "tag": "0004_alerts",
+      "breakpoints": true
     }
   ]
 }
