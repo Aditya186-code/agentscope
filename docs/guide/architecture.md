@@ -68,6 +68,10 @@ The queue moves the database write off the request path. Before week 3, ingest w
 
 The dashboard's `startReplayAction` checks the span is a replayable LLM call and enqueues `{projectId, traceId, spanId, edits, replayTraceId}` on the `replay` queue (1 attempt, job id = replay trace id). The worker (concurrency 4) loads the original trace, builds a map of recorded tool results keyed by tool name + stable-stringified arguments (from tool_use/tool_result pairs in the recorded LLM requests, tool spans as fallback), applies the edits and runs the loop in `runReplay()` with the project's decrypted Anthropic key. Each model call and tool call is written as a span of a new trace (tag `replay`, root attributes `replayOf`/`replayFrom`); the root's output is `{status, reason, output}`. The root is always closed, even if the job crashes.
 
+### Evals (`packages/evals`, worker queue `experiments`)
+
+Experiments run where the agent runs (the user's machine or CI). `packages/evals` holds the scorers, `runExperiment` (bounded concurrency, errors recorded per item), `summarize` and `compareExperiments`. The runner uploads `ExperimentUpload` (Zod, `packages/schema/src/eval.ts`) to `POST /v1/experiments`; ingest validates and enqueues (job id = experiment id, so retries don't duplicate) and returns 202. The worker computes the summary and saves the experiment and its results in one Postgres transaction. Datasets, items, experiments and results are relational and small, so they live in Postgres (`packages/db/src/evals.ts`).
+
 ### Storage (`packages/db`)
 
 All span reads and writes go through the `SpanStore` interface so the span backend can change. Today the only implementation is `PostgresSpanStore`:

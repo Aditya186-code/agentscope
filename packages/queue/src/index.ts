@@ -1,9 +1,16 @@
-import type { IngestEvent } from "@agentscope/schema";
+import type { ExperimentUpload, IngestEvent } from "@agentscope/schema";
 import { Queue, type QueueOptions } from "bullmq";
 import { Redis } from "ioredis";
 
 export const INGEST_QUEUE = "ingest";
 export const REPLAY_QUEUE = "replay";
+export const EXPERIMENT_QUEUE = "experiments";
+
+/** An uploaded experiment; the worker computes its summary and saves it. */
+export interface ExperimentJob {
+  projectId: string;
+  upload: ExperimentUpload;
+}
 
 /** "Replay from this step": run by the worker, written as a new trace. */
 export interface ReplayJob {
@@ -66,13 +73,22 @@ export function createIngestQueue(redisUrl: string, opts: Partial<QueueOptions> 
     defaultJobOptions: ingestJobOptions,
     ...opts,
   });
+  const experimentQueue = new Queue<ExperimentJob>(EXPERIMENT_QUEUE, {
+    connection,
+    defaultJobOptions: ingestJobOptions,
+  });
   return {
     queue,
     connection,
     enqueue: async (job: IngestJob) => {
       await queue.add("batch", job);
     },
+    /** jobId = experiment id, so a retried upload isn't queued twice. */
+    enqueueExperiment: async (job: ExperimentJob) => {
+      await experimentQueue.add("experiment", job, { jobId: job.upload.id });
+    },
     close: async () => {
+      await experimentQueue.close();
       await queue.close();
       connection.disconnect();
     },

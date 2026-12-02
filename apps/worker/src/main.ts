@@ -5,9 +5,13 @@ import {
   getProviderKey,
   projects,
   purgeDeletedProjects,
+  saveExperiment,
   spanStoreKind,
 } from "@agentscope/db";
+import { summarize } from "@agentscope/evals";
 import {
+  EXPERIMENT_QUEUE,
+  type ExperimentJob,
   INGEST_QUEUE,
   type IngestJob,
   REPLAY_QUEUE,
@@ -79,6 +83,32 @@ replayWorker.on("completed", (job, r) =>
 );
 replayWorker.on("failed", (job, err) => console.warn(`replay ${job?.id} crashed: ${err.message}`));
 
+// Uploaded experiments: compute the summary once here, so list pages read one row.
+const experimentWorker = new Worker<ExperimentJob>(
+  EXPERIMENT_QUEUE,
+  async (job) => {
+    const { projectId, upload } = job.data;
+    try {
+      const summary = summarize(upload.results);
+      return await saveExperiment(db, projectId, upload, { ...summary });
+    } catch (err) {
+      // Project deleted after the upload was accepted: retrying can't help.
+      if ((err as { cause?: { code?: string } }).cause?.code === "23503")
+        throw new UnrecoverableError(`project ${projectId} no longer exists`);
+      throw err;
+    }
+  },
+  { connection: workerConnection(REDIS_URL), concurrency: 4 },
+);
+experimentWorker.on("completed", (job) =>
+  console.log(
+    `experiment "${job.data.upload.name}" saved (${job.data.upload.results.length} results)`,
+  ),
+);
+experimentWorker.on("failed", (job, err) =>
+  console.warn(`experiment ${job?.id} failed (attempt ${job?.attemptsMade}): ${err.message}`),
+);
+
 // One summary line per 10 s of activity, not one per job.
 let done = 0;
 let spans = 0;
@@ -115,7 +145,7 @@ console.log(
 );
 
 const shutdown = async () => {
-  await Promise.all([worker.close(), replayWorker.close()]);
+  await Promise.all([worker.close(), replayWorker.close(), experimentWorker.close()]);
   await batcher.flush();
   await sql.end();
   process.exit(0);

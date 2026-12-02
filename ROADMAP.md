@@ -2,7 +2,7 @@
 
 Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
 
-**Current focus:** Week 5 — datasets, scorers, experiments. Day logs: `docs/log/`
+**Current focus:** Week 6 — CLI & CI. Day logs: `docs/log/`
 
 ---
 
@@ -53,10 +53,10 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 
 ## Week 5 — Datasets, scorers, experiments
 
-- [ ] "Add to dataset" from any trace/span (input + expected output editable)
-- [ ] Datasets UI (CRUD, import/export JSONL)
-- [ ] Scorers: exact, contains, regex, JSON schema, LLM-judge (rubric)
-- [ ] Experiments + compare view (A vs B, per-item deltas)
+- [x] "Add to dataset" from any trace/span (input + expected output editable)
+- [x] Datasets UI (CRUD, import/export JSONL)
+- [x] Scorers: exact, contains, regex, JSON schema, numeric, LLM-judge (rubric) in `packages/evals`
+- [x] Experiments + compare view (A vs B, per-item deltas); upload via `POST /v1/experiments`
 - **Demo:** 10 failed traces → dataset → two experiments → see which prompt wins
 
 ## Week 6 — CLI & CI

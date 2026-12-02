@@ -1,6 +1,7 @@
 import type { SpanStatus, SpanType } from "@agentscope/schema";
 import { sql } from "drizzle-orm";
 import {
+  bigserial,
   boolean,
   index,
   integer,
@@ -73,6 +74,86 @@ export const providerKeys = pgTable(
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("provider_keys_project_provider_idx").on(t.projectId, t.provider)],
+);
+
+/** A named set of test cases (input + optional expected output) for experiments. */
+export const datasets = pgTable(
+  "datasets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description"),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("datasets_project_name_idx").on(t.projectId, t.name)],
+);
+
+export const datasetItems = pgTable(
+  "dataset_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Insertion order (imports keep their line order). */
+    seq: bigserial("seq", { mode: "number" }).notNull(),
+    datasetId: uuid("dataset_id")
+      .notNull()
+      .references(() => datasets.id, { onDelete: "cascade" }),
+    input: jsonb("input").$type<unknown>(),
+    expected: jsonb("expected").$type<unknown>(),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    /** Set when the item came from "Add to dataset" on a trace. */
+    sourceTraceId: text("source_trace_id"),
+    sourceSpanId: text("source_span_id"),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
+  },
+  (t) => [index("dataset_items_dataset_idx").on(t.datasetId, t.seq)],
+);
+
+/** One run of an agent over a dataset, uploaded by the CLI. Scorer configs travel with it. */
+export const experiments = pgTable(
+  "experiments",
+  {
+    id: uuid("id").primaryKey(), // client-generated: retried uploads are idempotent
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    datasetId: uuid("dataset_id").references(() => datasets.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    gitSha: text("git_sha"),
+    branch: text("branch"),
+    scorers: jsonb("scorers").$type<unknown[]>().notNull().default([]),
+    metadata: jsonb("metadata").$type<Record<string, string>>().notNull().default({}),
+    /** ExperimentSummary from @agentscope/evals, computed on write. */
+    summary: jsonb("summary").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [
+    index("experiments_project_idx").on(t.projectId, t.createdAt),
+    index("experiments_dataset_idx").on(t.datasetId, t.createdAt),
+  ],
+);
+
+export const experimentResults = pgTable(
+  "experiment_results",
+  {
+    experimentId: uuid("experiment_id")
+      .notNull()
+      .references(() => experiments.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    itemId: text("item_id"),
+    input: jsonb("input").$type<unknown>(),
+    expected: jsonb("expected").$type<unknown>(),
+    output: jsonb("output").$type<unknown>(),
+    error: text("error"),
+    traceId: text("trace_id"),
+    scores: jsonb("scores").$type<Record<string, { score: number; reason?: string }>>().notNull(),
+    costUsd: numeric("cost_usd", { precision: 14, scale: 8 }),
+    latencyMs: integer("latency_ms"),
+  },
+  (t) => [primaryKey({ columns: [t.experimentId, t.position] })],
 );
 
 /**

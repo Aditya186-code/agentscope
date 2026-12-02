@@ -6,7 +6,14 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fmtCost, fmtDuration, fmtTokens } from "@/lib/format";
 
+const INSPECTOR_BTN =
+  "h-7 px-2.5 rounded-md border border-line hover:border-accent hover:text-accent text-[12px] font-medium";
+
 // Loaded only when someone opens it.
+const AddToDatasetDialog = dynamic(
+  () => import("./add-to-dataset").then((m) => m.AddToDatasetDialog),
+  { ssr: false },
+);
 const ReplayDialog = dynamic(() => import("./replay-dialog").then((m) => m.ReplayDialog), {
   ssr: false,
 });
@@ -321,6 +328,7 @@ function Inspector({ traceId, span }: { traceId: string; span: ViewSpan }) {
   const [error, setError] = useState<string | null>(null);
   const [raw, setRaw] = useState(false);
   const [replaying, setReplaying] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     const cached = payloadCache.get(key);
@@ -361,17 +369,39 @@ function Inspector({ traceId, span }: { traceId: string; span: ViewSpan }) {
           {span.status === "error" && (
             <span className="text-[11px] font-mono text-error">error</span>
           )}
-          {isLlm && payload && span.end != null && (
-            <button
-              type="button"
-              onClick={() => setReplaying(true)}
-              className="ml-auto shrink-0 h-7 px-2.5 rounded-md border border-line hover:border-accent hover:text-accent text-[12px] font-medium"
-              title="Edit the prompt or model and re-run from this step"
-            >
-              ↻ Replay from here
-            </button>
+          {payload && (
+            <span className="ml-auto flex gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setAdding(true)}
+                className={INSPECTOR_BTN}
+                title="Save this step's input and output as a test case"
+              >
+                + Dataset
+              </button>
+              {isLlm && span.end != null && (
+                <button
+                  type="button"
+                  onClick={() => setReplaying(true)}
+                  className={INSPECTOR_BTN}
+                  title="Edit the prompt or model and re-run from this step"
+                >
+                  ↻ Replay from here
+                </button>
+              )}
+            </span>
           )}
         </div>
+        {adding && payload && (
+          <AddToDatasetDialog
+            traceId={traceId}
+            spanId={span.id}
+            spanType={span.type}
+            input={payload.input}
+            output={payload.output}
+            onClose={() => setAdding(false)}
+          />
+        )}
         {replaying && payload && (
           <ReplayDialog
             traceId={traceId}

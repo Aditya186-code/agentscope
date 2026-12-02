@@ -11,6 +11,8 @@ const fakeQueue = () => {
 const deps = (over: Partial<AppDeps> = {}): AppDeps => ({
   checks: {},
   enqueue: fakeQueue().enqueue,
+  enqueueExperiment: async () => {},
+  getDataset: async () => null,
   resolveProjectId: async () => "p1",
   ...over,
 });
@@ -120,5 +122,52 @@ describe("bearerToken", () => {
     expect(bearerToken(req())).toBeNull();
     expect(bearerToken(req("Basic abc"))).toBeNull();
     expect(bearerToken(req("Bearer"))).toBeNull();
+  });
+});
+
+describe("experiments + datasets API", () => {
+  const upload = {
+    id: "6f1c1c1e-0000-4000-8000-000000000001",
+    name: "prompt v2",
+    results: [{ itemId: "i1", input: "q", output: "a", scores: { exact: { score: 1 } } }],
+  };
+  const post = (app: ReturnType<typeof createApp>, body: unknown, auth = "Bearer as_live_x") =>
+    app.request("/v1/experiments", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: auth },
+      body: JSON.stringify(body),
+    });
+
+  it("validates and enqueues an experiment → 202 with its id", async () => {
+    const jobs: unknown[] = [];
+    const app = createApp(deps({ enqueueExperiment: async (j) => void jobs.push(j) }));
+    const res = await post(app, upload);
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ id: upload.id });
+    expect(jobs).toMatchObject([{ projectId: "p1", upload: { name: "prompt v2", scorers: [] } }]);
+  });
+
+  it("400 on a bad upload, 401 without a key, 503 when the queue is down", async () => {
+    expect((await post(createApp(deps()), { ...upload, results: [] })).status).toBe(400);
+    expect(
+      (await post(createApp(deps({ resolveProjectId: async () => null })), upload)).status,
+    ).toBe(401);
+    const down = createApp(deps({ enqueueExperiment: () => Promise.reject(new Error("x")) }));
+    expect((await post(down, upload)).status).toBe(503);
+  });
+
+  it("GET /v1/datasets/:name returns items or 404", async () => {
+    const app = createApp(
+      deps({
+        getDataset: async (pid, name) =>
+          pid === "p1" && name === "refunds"
+            ? { id: "d1", name, items: [{ id: "i1", input: "q", expected: "a" }] }
+            : null,
+      }),
+    );
+    const get = (n: string) =>
+      app.request(`/v1/datasets/${n}`, { headers: { authorization: "Bearer as_live_x" } });
+    expect((await (await get("refunds")).json()).items).toHaveLength(1);
+    expect((await get("nope")).status).toBe(404);
   });
 });

@@ -13,6 +13,7 @@ const config: NextConfig = {
     "@agentscope/pricing",
     "@agentscope/queue",
     "@agentscope/replay",
+    "@agentscope/evals",
   ],
   poweredByHeader: false,
 };

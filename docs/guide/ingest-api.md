@@ -165,3 +165,47 @@ No authentication. Checks Postgres (`select 1`) and Redis (`PING`).
 ## Planned
 
 - `POST /v1/otlp/v1/traces`: OpenTelemetry (GenAI semantic conventions) mapped to the span model. Planned (week 7).
+
+## `GET /v1/datasets/:name`
+
+Same `Authorization` header. Returns the project's dataset by name with all items, oldest first, for an eval runner:
+
+```json
+{
+  "id": "…",
+  "name": "refunds",
+  "items": [{ "id": "…", "input": { "question": "…" }, "expected": "…" }]
+}
+```
+
+`404 {"error":"not_found"}` if there's no dataset with that name in the key's project.
+
+## `POST /v1/experiments`
+
+Uploads one experiment (schema: `ExperimentUpload` in `packages/schema/src/eval.ts`). Body limit 5 MB, 1–5,000 results.
+
+```json
+{
+  "id": "0b7f…uuid (client-generated; resending is a no-op)",
+  "name": "prompt v2",
+  "datasetId": "…optional",
+  "gitSha": "…",
+  "branch": "main",
+  "scorers": [{ "type": "contains", "ignoreCase": true }],
+  "metadata": { "system": "…" },
+  "results": [
+    {
+      "itemId": "…",
+      "input": "…",
+      "expected": "…",
+      "output": "…",
+      "traceId": "…",
+      "scores": { "contains": { "score": 1 } },
+      "costUsd": 0.002,
+      "latencyMs": 830
+    }
+  ]
+}
+```
+
+Scores are 0–1 (`reason` optional). Responses: `202 {"id"}`, `400 invalid_experiment` (with issues), `401`, `413`, `503 {"retry":true}` if the queue is down. The worker saves it within a second or two; a `datasetId` from another project is dropped.
