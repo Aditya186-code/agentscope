@@ -1,0 +1,23 @@
+# Keep the build context small and secret-free.
+**/node_modules
+**/.next
+**/.turbo
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/test-results
+**/playwright-report
+.git
+.env
+.env.*
+!.env.example
+*.log
+# The web build renders docs/guide (and sdk-python/README.md) into the /docs pages.
+docs/*
+!docs/guide
+deploy
+sdk-python/*
+!sdk-python/README.md
+Dockerfile
+.dockerignore
+docker-compose*.yml

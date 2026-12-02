@@ -8,7 +8,7 @@ test("signed-out visitors are sent to login", async ({ page }) => {
 
 test("sign up, sign out, wrong password, sign back in", async ({ page }) => {
   const email = await signUp(page);
-  await expect(page.getByText("No traces in this project yet")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Send your first trace" })).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL("**/login");

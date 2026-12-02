@@ -9,15 +9,19 @@ export const githubEnabled = Boolean(
   process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET,
 );
 
+/** Self-hosted installs can close sign-up after the team has joined (`AGENTSCOPE_DISABLE_SIGNUP=true`). */
+export const signupEnabled = process.env.AGENTSCOPE_DISABLE_SIGNUP !== "true";
+
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "pg", schema: authSchema }),
-  emailAndPassword: { enabled: true, minPasswordLength: 8 },
+  emailAndPassword: { enabled: true, minPasswordLength: 8, disableSignUp: !signupEnabled },
   // GitHub sign-in turns on when both env vars are set (see docs/SETUP.md).
   socialProviders: githubEnabled
     ? {
         github: {
           clientId: process.env.GITHUB_CLIENT_ID as string,
           clientSecret: process.env.GITHUB_CLIENT_SECRET as string,
+          disableImplicitSignUp: !signupEnabled,
         },
       }
     : {},

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { fmtAgo } from "@/lib/format";
 import { createKeyAction, revokeKeyAction } from "../actions";
+import { CopyField, Snippet } from "../snippet";
 
 interface Key {
   id: string;
@@ -150,7 +151,7 @@ export function KeysPanel({ keys, endpoint }: { keys: Key[]; endpoint: string })
   );
 }
 
-function NewKey({
+export function NewKey({
   created,
   endpoint,
   onDone,
@@ -170,63 +171,6 @@ function NewKey({
       <button type="button" onClick={onDone} className="self-start text-muted hover:text-fg">
         I've saved it
       </button>
-    </div>
-  );
-}
-
-function CopyField({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex gap-2 items-stretch">
-      <code
-        title={label}
-        className="flex-1 min-w-0 font-mono text-[12px] bg-surface border border-line rounded-md px-3 py-2 break-all select-all"
-      >
-        {value}
-      </code>
-      <button
-        type="button"
-        className="px-3 rounded-md border border-line bg-surface hover:bg-raised text-[12px] shrink-0"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(value);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          } catch {
-            /* clipboard blocked: the text is selectable */
-          }
-        }}
-      >
-        {copied ? "Copied" : "Copy"}
-      </button>
-    </div>
-  );
-}
-
-function Snippet({ title, apiKey, endpoint }: { title: string; apiKey: string; endpoint: string }) {
-  const env = `AGENTSCOPE_API_KEY=${apiKey}\nAGENTSCOPE_ENDPOINT=${endpoint}`;
-  const code = `import Anthropic from "@anthropic-ai/sdk";
-import { AgentScope, wrapAnthropic } from "@agentscope/sdk";
-
-const scope = new AgentScope();                    // reads AGENTSCOPE_API_KEY
-const claude = wrapAnthropic(new Anthropic(), scope);
-
-await scope.trace("my-agent", { input: question }, async () => {
-  const res = await claude.messages.create({ model: "claude-opus-5-5", max_tokens: 1024, messages });
-  return res.content;
-});
-await scope.flush();`;
-  return (
-    <div className="flex flex-col gap-2">
-      <h3 className="text-[12px] uppercase tracking-wider text-faint">{title}</h3>
-      <p className="text-muted text-[12px]">1. Add to your agent's environment:</p>
-      <pre className="font-mono text-[12px] bg-surface border border-line rounded-md p-3 overflow-x-auto">
-        {env}
-      </pre>
-      <p className="text-muted text-[12px]">2. Wrap your Claude client and your agent run:</p>
-      <pre className="font-mono text-[12px] bg-surface border border-line rounded-md p-3 overflow-x-auto">
-        {code}
-      </pre>
     </div>
   );
 }

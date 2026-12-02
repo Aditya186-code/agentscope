@@ -1,0 +1,32 @@
+# AgentScope worker on Fly.io (no public port). Deploy it FIRST: its release_command runs
+# the Postgres + ClickHouse migrations before any new version goes live.
+#   fly deploy . --config deploy/fly/worker.fly.toml --dockerfile Dockerfile
+# Secrets: DATABASE_URL, REDIS_URL, CLICKHOUSE_URL, BETTER_AUTH_SECRET, AGENTSCOPE_ENCRYPTION_KEY
+# (the worker decrypts provider keys for replays, so it needs the same encryption key as web).
+app = "agentscope-worker"
+primary_region = "iad"
+
+[build]
+  build-target = "worker"
+
+[deploy]
+  release_command = "tsx /app/packages/db/src/scripts/migrate.ts"
+
+[env]
+  NODE_ENV = "production"
+  # Ingest jobs mostly wait in the micro-batcher, so high concurrency is cheap.
+  WORKER_CONCURRENCY = "64"
+  WORKER_HEALTH_PORT = "8080"
+
+# Not public: Fly only uses this port for the machine health check.
+[[checks]]
+  type = "http"
+  port = 8080
+  path = "/health"
+  interval = "15s"
+  timeout = "3s"
+  grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

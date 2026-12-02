@@ -8,13 +8,13 @@
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx --env-file=../../.env src/scripts/migrate.ts",
-    "db:seed": "tsx --env-file=../../.env src/scripts/seed.ts",
+    "db:migrate": "tsx --env-file-if-exists=../../.env src/scripts/migrate.ts",
+    "db:seed": "tsx --env-file-if-exists=../../.env src/scripts/seed.ts",
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "db:create-key": "tsx --env-file=../../.env src/scripts/create-key.ts",
-    "db:backfill-clickhouse": "tsx --env-file=../../.env src/scripts/backfill-clickhouse.ts"
+    "db:create-key": "tsx --env-file-if-exists=../../.env src/scripts/create-key.ts",
+    "db:backfill-clickhouse": "tsx --env-file-if-exists=../../.env src/scripts/backfill-clickhouse.ts"
   },
   "dependencies": {
     "@agentscope/pricing": "workspace:*",

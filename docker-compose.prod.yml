@@ -1,0 +1,119 @@
+# Self-hosted AgentScope, all in one: docker compose -f docker-compose.prod.yml up -d --build
+# Needs a .env next to this file with at least BETTER_AUTH_SECRET, AGENTSCOPE_ENCRYPTION_KEY,
+# POSTGRES_PASSWORD and CLICKHOUSE_PASSWORD. See docs/guide/deploy.md.
+#
+# Only web and ingest publish ports (bound to 127.0.0.1; put a TLS proxy in front).
+# Postgres, Redis and ClickHouse stay on the internal network.
+
+name: agentscope-prod
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://agentscope:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/agentscope
+  REDIS_URL: redis://redis:6379
+  CLICKHOUSE_URL: http://agentscope:${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD}@clickhouse:8123/agentscope
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET}
+  AGENTSCOPE_ENCRYPTION_KEY: ${AGENTSCOPE_ENCRYPTION_KEY:?set AGENTSCOPE_ENCRYPTION_KEY}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agentscope
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: agentscope
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentscope"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # BullMQ needs noeviction; AOF so queued jobs survive a restart.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8-alpine
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: agentscope
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB: agentscope
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes: [chdata:/var/lib/clickhouse]
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # One-shot: Postgres migrations + ClickHouse DDL (idempotent). Apps start after it exits 0.
+  migrate:
+    build: { context: ., target: migrate }
+    image: agentscope-migrate:latest
+    environment: *app-env
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+
+  ingest:
+    build: { context: ., target: ingest }
+    image: agentscope-ingest:latest
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      INGEST_PORT: "4000"
+    ports: ["127.0.0.1:${INGEST_HOST_PORT:-4000}:4000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    build: { context: ., target: worker }
+    image: agentscope-worker:latest
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-64}
+      WORKER_HEALTH_PORT: 8080
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 3s
+      start_period: 20s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    build: { context: ., target: web }
+    image: agentscope-web:latest
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3000}
+      AGENTSCOPE_PUBLIC_INGEST_URL: ${AGENTSCOPE_PUBLIC_INGEST_URL:-http://localhost:4000}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      AGENTSCOPE_DISABLE_SIGNUP: ${AGENTSCOPE_DISABLE_SIGNUP:-false}
+    ports: ["127.0.0.1:${WEB_HOST_PORT:-3000}:3000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  redisdata:
+  chdata:

@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "ingest": "tsx --env-file=../.env ingest.ts",
+    "ingest": "tsx --env-file-if-exists=../.env ingest.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "read": "tsx --env-file=../.env read.ts"
+    "read": "tsx --env-file-if-exists=../.env read.ts"
   },
   "dependencies": {
     "@agentscope/db": "workspace:*",
