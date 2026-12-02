@@ -1,0 +1,89 @@
+# AgentScope Roadmap
+
+Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
+
+**Current focus:** Week 3 — queue + ClickHouse. Day logs: `docs/log/`
+
+---
+
+## Week 1 — Foundations: SDK → API → DB
+
+- [x] Monorepo: pnpm + Turborepo, TS config, Biome (lint+format), Vitest
+- [x] docker-compose: Postgres, Redis (ClickHouse added week 3)
+- [x] `packages/schema`: Zod schemas for span events + ingest batch
+- [x] `packages/db`: Drizzle schema (orgs, projects, api_keys, spans-in-postgres), `SpanStore` interface
+- [x] `apps/ingest`: `POST /v1/ingest` with API-key auth, validation, idempotent insert
+- [x] `packages/sdk-ts`: `trace()`, `span()`, AsyncLocalStorage context, batching + flush
+- [x] `wrapAnthropic()` capturing model, tokens, latency
+- [x] `packages/pricing`: price table + cost calc
+- [x] `examples/support-agent`: small real Claude tool-using agent instrumented with the SDK
+- **Demo:** run the example agent → rows appear in Postgres with correct tree + cost
+
+## Week 2 — Dashboard & trace viewer
+
+- [x] Next.js app, Better Auth (email + password), org/project created on sign-up
+- [x] GitHub sign-in (code ready; turns on when `GITHUB_CLIENT_ID`/`SECRET` are set, see SETUP.md)
+- [x] API key create/revoke page, project switcher, create project
+- [x] Traces list: time, name, status, duration, cost, tokens; pagination (pulled into week 1)
+- [x] Trace detail: span tree (collapsible), waterfall timeline, span inspector (input/output JSON, pretty messages view for LLM spans) (pulled into week 1)
+- [x] Trace search + filters (status, agent, model, tag, user, time range, min cost, min duration), state in the URL
+- [x] `⌘K` command palette (go to, filter presets, trace search, switch project, sign out), lazy-loaded
+- [x] First-load JS under 150 KB gz on every page (133–141 KB)
+- [x] SDK: redaction hook (`redactKeys()`), per-trace sampling, error type + stack frames
+- [x] Playwright suite for the critical flows (`pnpm e2e`); revoked keys stop working instantly
+- **Demo:** sign in, create key, run agent, click into a trace and understand exactly what happened
+
+## Week 3 — Scale: queue + ClickHouse
+
+- [ ] Ingest → BullMQ → worker; ingest returns 202 instantly
+- [ ] ClickHouse `spans` table + `traces` materialized view; `ClickHouseSpanStore`
+- [ ] Filters & search: status, model, tag, cost/latency range, full-text on name
+- [ ] Load test script (autocannon) — target 1k spans/sec (first baseline already in week 1 day 5)
+- [ ] Project overview page: volume, error rate, p50/p95 latency, cost over time
+- **Demo:** load test runs while dashboard stays fast; charts update
+
+## Week 4 — Replay & diff
+
+- [ ] Store full LLM request params on llm spans
+- [ ] Encrypted provider keys per project
+- [ ] "Replay from this step": edit system/prompt/model → re-run with recorded tool mocks, divergence detection
+- [ ] Side-by-side run diff (steps, outputs, tokens, cost)
+- **Demo:** take a bad trace, fix the prompt in the UI, replay, see the improved diff
+
+## Week 5 — Datasets, scorers, experiments
+
+- [ ] "Add to dataset" from any trace/span (input + expected output editable)
+- [ ] Datasets UI (CRUD, import/export JSONL)
+- [ ] Scorers: exact, contains, regex, JSON schema, LLM-judge (rubric)
+- [ ] Experiments + compare view (A vs B, per-item deltas)
+- **Demo:** 10 failed traces → dataset → two experiments → see which prompt wins
+
+## Week 6 — CLI & CI
+
+- [ ] `packages/cli`: `agentscope eval run` with concurrency, scorers, upload
+- [ ] Baseline comparison + `--fail-on` thresholds
+- [ ] GitHub Action posting PR summary comment
+- **Demo:** open a PR that makes the agent worse → CI fails with a clear comment
+
+## Week 7 — Breadth
+
+- [ ] OTLP endpoint mapping OTel GenAI semantic conventions
+- [ ] Python SDK (decorator `@trace`, Anthropic wrapper)
+- [ ] MCP tool call instrumentation
+- [ ] Alerts: error rate / cost / score drop → Slack webhook
+- **Demo:** a Python agent and an OTel-instrumented app both show up; Slack alert fires
+
+## Week 8 — Launch
+
+- [ ] Deploy (web on Vercel or Fly; ingest+worker on Fly/Railway; managed Postgres/ClickHouse/Redis)
+- [ ] Docs site (quickstart in < 5 min), landing page
+- [ ] Onboarding: empty states, "copy this snippet" with real key
+- [ ] Demo video, launch post (HN / X / Reddit)
+- **Demo:** a stranger gets a trace in under 5 minutes
+
+## Later (month 3+)
+
+- Live replay via user-hosted tool endpoint
+- Sessions view (multi-turn conversations)
+- Team roles, usage-based billing, self-host Helm chart
+- Online evals (score a sample of production traces automatically)

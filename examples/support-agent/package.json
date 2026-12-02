@@ -1,0 +1,14 @@
+{
+  "name": "@agentscope/example-support-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx --env-file=../../.env src/index.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentscope/sdk": "workspace:*",
+    "@anthropic-ai/sdk": "^1.16.0"
+  }
+}

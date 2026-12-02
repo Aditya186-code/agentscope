@@ -1,0 +1,126 @@
+import { describe, expect, it } from "vitest";
+import { type AppDeps, bearerToken, createApp, MAX_BODY_BYTES } from "./app.ts";
+
+const fakeStore = () => {
+  const calls: unknown[][] = [];
+  const store: AppDeps["store"] = {
+    writeEvents: async (projectId, events) => {
+      calls.push([projectId, events]);
+      return events.length;
+    },
+  };
+  return { store, calls };
+};
+const deps = (over: Partial<AppDeps> = {}): AppDeps => ({
+  checks: {},
+  store: fakeStore().store,
+  resolveProjectId: async () => "p1",
+  ...over,
+});
+
+const up = async () => true;
+const down = async () => false;
+
+describe("GET /health", () => {
+  it("returns 200 when all dependencies are up", async () => {
+    const app = createApp(deps({ checks: { postgres: up, redis: up } }));
+    const res = await app.request("/health");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      status: "ok",
+      services: { postgres: "up", redis: "up" },
+    });
+  });
+
+  it("returns 503 when a dependency is down or throws", async () => {
+    const boom = async () => {
+      throw new Error("nope");
+    };
+    const app = createApp(deps({ checks: { postgres: down, redis: boom } }));
+    const res = await app.request("/health");
+    expect(res.status).toBe(503);
+    expect((await res.json()).services).toEqual({ postgres: "down", redis: "down" });
+  });
+});
+
+describe("POST /v1/ingest", () => {
+  const { store, calls } = fakeStore();
+  const app = createApp(deps({ store }));
+  const post = (body: unknown, a = app) =>
+    a.request("/v1/ingest", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  it("accepts a valid batch with 202", async () => {
+    const res = await post({
+      batch: [
+        {
+          type: "span-start",
+          span: { id: "s1", traceId: "t1", name: "x", startTime: "2026-12-02T10:00:00Z" },
+        },
+      ],
+    });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ accepted: 1, spans: 1 });
+    expect(calls.at(-1)?.[0]).toBe("p1");
+  });
+
+  it("rejects an invalid batch with 400", async () => {
+    const res = await post({ batch: [] });
+    expect(res.status).toBe(400);
+  });
+
+  it("rejects malformed JSON with 400", async () => {
+    const res = await app.request("/v1/ingest", { method: "POST", body: "{not json" });
+    expect(res.status).toBe(400);
+  });
+
+  it("returns 401 when no project resolves", async () => {
+    const res = await post({ batch: [] }, createApp(deps({ resolveProjectId: async () => null })));
+    expect(res.status).toBe(401);
+  });
+
+  it("returns 413 for oversized bodies", async () => {
+    const res = await app.request("/v1/ingest", {
+      method: "POST",
+      headers: { "content-type": "application/json", "content-length": String(MAX_BODY_BYTES + 1) },
+      body: "x".repeat(MAX_BODY_BYTES + 1),
+    });
+    expect(res.status).toBe(413);
+  });
+
+  it("returns 500 JSON when storage fails", async () => {
+    const failing = createApp(
+      deps({ store: { writeEvents: async () => Promise.reject(new Error("db down")) } }),
+    );
+    const res = await post(
+      {
+        batch: [
+          {
+            type: "span-start",
+            span: { id: "s", traceId: "t", name: "x", startTime: "2026-12-02T10:00:00Z" },
+          },
+        ],
+      },
+      failing,
+    );
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "internal_error" });
+  });
+});
+
+describe("bearerToken", () => {
+  const req = (auth?: string) =>
+    new Request("http://x", auth ? { headers: { authorization: auth } } : {});
+  it("extracts the token", () => {
+    expect(bearerToken(req("Bearer as_live_abc"))).toBe("as_live_abc");
+    expect(bearerToken(req("bearer as_live_abc"))).toBe("as_live_abc");
+  });
+  it("returns null for missing or other schemes", () => {
+    expect(bearerToken(req())).toBeNull();
+    expect(bearerToken(req("Basic abc"))).toBeNull();
+    expect(bearerToken(req("Bearer"))).toBeNull();
+  });
+});

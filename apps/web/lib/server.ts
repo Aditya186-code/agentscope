@@ -1,0 +1,25 @@
+import "server-only";
+import { createDb, PostgresSpanStore } from "@agentscope/db";
+import { Redis } from "ioredis";
+
+// Only the connection pool is kept on globalThis (so dev hot reloads don't open new pools).
+// The store is rebuilt per module load so code changes to it are picked up.
+const g = globalThis as unknown as { __asDb?: ReturnType<typeof createDb>; __asRedis?: Redis };
+
+function connect() {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set (repo-root .env)");
+  return createDb(url, { max: 10 });
+}
+
+if (!g.__asDb) g.__asDb = connect();
+export const db = g.__asDb.db;
+export const store = new PostgresSpanStore(db);
+
+/** Shared Redis connection (pub/sub notifications, queues). Connects on first use. */
+export function redis(): Redis {
+  const url = process.env.REDIS_URL;
+  if (!url) throw new Error("REDIS_URL is not set (repo-root .env)");
+  g.__asRedis ??= new Redis(url, { lazyConnect: true, maxRetriesPerRequest: 1 });
+  return g.__asRedis;
+}

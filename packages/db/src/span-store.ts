@@ -1,0 +1,238 @@
+import type { IngestEvent } from "@agentscope/schema";
+import { and, asc, eq, getTableColumns, type SQL, sql } from "drizzle-orm";
+import type { Db } from "./client.ts";
+import { mergeEvents } from "./merge.ts";
+import { type SpanRow, spans } from "./schema.ts";
+
+export interface TraceSummary {
+  traceId: string;
+  rootSpanId: string;
+  name: string | null;
+  input: unknown;
+  status: "ok" | "error";
+  startTime: Date | null;
+  durationMs: number | null;
+  spanCount: number;
+  totalTokens: number;
+  costUsd: number | null;
+  userId: string | null;
+  tags: string[] | null;
+}
+
+export interface TraceListPage {
+  traces: TraceSummary[];
+  /** Pass back as `cursor` to get the next (older) page; null when done. */
+  nextCursor: string | null;
+}
+
+export interface TraceFilters {
+  /** Case-insensitive match on trace name or input. */
+  q?: string;
+  status?: "ok" | "error";
+  /** Exact root span name. */
+  name?: string;
+  /** Any span in the trace used this model. */
+  model?: string;
+  tag?: string;
+  userId?: string;
+  since?: Date;
+  minCostUsd?: number;
+  minDurationMs?: number;
+}
+
+export interface TraceFacets {
+  names: string[];
+  models: string[];
+  tags: string[];
+}
+
+export interface ListTracesOptions {
+  limit?: number;
+  cursor?: string | null;
+  filters?: TraceFilters;
+}
+
+/** Span without input/output payloads — what the tree/waterfall needs. */
+export type SpanSummary = Omit<SpanRow, "input" | "output">;
+
+/** All span reads/writes go through this, so storage can move to ClickHouse later. */
+export interface SpanStore {
+  writeEvents(projectId: string, events: IngestEvent[]): Promise<number>;
+  getTrace(projectId: string, traceId: string): Promise<SpanRow[]>;
+  listTraces(
+    projectId: string,
+    opts?: { limit?: number; cursor?: string | null },
+  ): Promise<TraceListPage>;
+  getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]>;
+  getSpan(projectId: string, traceId: string, spanId: string): Promise<SpanRow | null>;
+}
+
+const { input: _input, output: _output, ...summaryColumns } = getTableColumns(spans);
+
+/** Cursor = "<root start_time ISO>|<root span id>", ordered newest first. */
+function decodeCursor(cursor: string | null | undefined): [Date, string] | null {
+  if (!cursor) return null;
+  const i = cursor.lastIndexOf("|");
+  const date = new Date(cursor.slice(0, i));
+  return i > 0 && !Number.isNaN(date.getTime()) ? [date, cursor.slice(i + 1)] : null;
+}
+
+const KEY_COLUMNS = new Set(["project_id", "id", "created_at"]);
+
+/** On conflict, keep existing values unless the new event provides one. */
+const mergeOnConflict: Record<string, SQL> = Object.fromEntries(
+  Object.entries(getTableColumns(spans))
+    .filter(([, col]) => !KEY_COLUMNS.has(col.name))
+    .map(([key, col]) => [key, sql.raw(`coalesce(excluded."${col.name}", "spans"."${col.name}")`)]),
+);
+
+export class PostgresSpanStore implements SpanStore {
+  constructor(private readonly db: Db) {}
+
+  /** One INSERT ... ON CONFLICT per batch, regardless of batch size. Returns rows written. */
+  async writeEvents(projectId: string, events: IngestEvent[]): Promise<number> {
+    const rows = mergeEvents(projectId, events);
+    if (rows.length === 0) return 0;
+    await this.db
+      .insert(spans)
+      .values(rows)
+      .onConflictDoUpdate({ target: [spans.projectId, spans.id], set: mergeOnConflict });
+    return rows.length;
+  }
+
+  getTrace(projectId: string, traceId: string): Promise<SpanRow[]> {
+    return this.db
+      .select()
+      .from(spans)
+      .where(and(eq(spans.projectId, projectId), eq(spans.traceId, traceId)))
+      .orderBy(sql`${spans.startTime} asc nulls last`, asc(spans.id));
+  }
+
+  /**
+   * Newest traces first. One query: root spans via the partial index, then a
+   * per-trace aggregate via the (project_id, trace_id) index.
+   */
+  async listTraces(projectId: string, opts: ListTracesOptions = {}) {
+    const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+    const cursor = decodeCursor(opts.cursor);
+    const f = opts.filters ?? {};
+    const where: SQL[] = [];
+    if (f.q?.trim()) {
+      const like = `%${f.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      where.push(sql`(r.name ilike ${like} or r.input::text ilike ${like})`);
+    }
+    if (f.name) where.push(sql`r.name = ${f.name}`);
+    if (f.userId) where.push(sql`r.user_id = ${f.userId}`);
+    if (f.tag) where.push(sql`${f.tag} = any(r.tags)`);
+    if (f.since) where.push(sql`r.start_time >= ${f.since.toISOString()}::timestamptz`);
+    if (f.minDurationMs != null)
+      where.push(sql`r.end_time - r.start_time >= ${f.minDurationMs} * interval '1 millisecond'`);
+    if (f.model)
+      where.push(
+        sql`exists (select 1 from spans m where m.project_id = r.project_id and m.trace_id = r.trace_id and m.model = ${f.model})`,
+      );
+    if (f.status === "error") where.push(sql`(a.has_error or r.status = 'error')`);
+    if (f.status === "ok")
+      where.push(sql`(not coalesce(a.has_error, false) and r.status is distinct from 'error')`);
+    if (f.minCostUsd != null) where.push(sql`a.cost_usd >= ${f.minCostUsd}`);
+    const extra = where.length ? sql`and ${sql.join(where, sql` and `)}` : sql``;
+    const rows = await this.db.execute<{
+      trace_id: string;
+      root_span_id: string;
+      name: string | null;
+      input: unknown;
+      status: string | null;
+      start_time: string | null;
+      end_time: string | null;
+      span_count: number;
+      total_tokens: string | null;
+      cost_usd: string | null;
+      has_error: boolean;
+      user_id: string | null;
+      tags: string[] | null;
+    }>(sql`
+      select r.trace_id, r.id as root_span_id, r.name, r.input, r.status, r.start_time, r.end_time,
+             r.user_id, r.tags, a.span_count, a.total_tokens, a.cost_usd, a.has_error
+      from spans r
+      cross join lateral (
+        select count(*)::int as span_count,
+               sum(coalesce(s.prompt_tokens,0) + coalesce(s.completion_tokens,0)
+                 + coalesce(s.cache_read_tokens,0) + coalesce(s.cache_write_tokens,0)) as total_tokens,
+               sum(s.cost_usd) as cost_usd,
+               bool_or(s.status = 'error') as has_error
+        from spans s
+        where s.project_id = r.project_id and s.trace_id = r.trace_id
+      ) a
+      where r.project_id = ${projectId} and r.parent_id is null and r.start_time is not null
+        ${cursor ? sql`and (r.start_time, r.id) < (${cursor[0].toISOString()}::timestamptz, ${cursor[1]})` : sql``}
+        ${extra}
+      order by r.start_time desc, r.id desc
+      limit ${limit + 1}
+    `);
+
+    const list = [...rows];
+    const page = list.slice(0, limit);
+    const traces: TraceSummary[] = page.map((r) => {
+      const start = r.start_time ? new Date(r.start_time) : null;
+      const end = r.end_time ? new Date(r.end_time) : null;
+      return {
+        traceId: r.trace_id,
+        rootSpanId: r.root_span_id,
+        name: r.name,
+        input: r.input,
+        status: r.has_error || r.status === "error" ? "error" : "ok",
+        startTime: start,
+        durationMs: start && end ? end.getTime() - start.getTime() : null,
+        spanCount: r.span_count,
+        totalTokens: Number(r.total_tokens ?? 0),
+        costUsd: r.cost_usd === null ? null : Number(r.cost_usd),
+        userId: r.user_id,
+        tags: r.tags,
+      };
+    });
+    const last = page.at(-1);
+    const nextCursor =
+      list.length > limit && last?.start_time
+        ? `${new Date(last.start_time).toISOString()}|${last.root_span_id}`
+        : null;
+    return { traces, nextCursor };
+  }
+
+  /** Values for the filter dropdowns, from the last 30 days. */
+  async getTraceFacets(projectId: string): Promise<TraceFacets> {
+    const since = sql`now() - interval '30 days'`;
+    const [names, models, tags] = await Promise.all([
+      this.db.execute<{ v: string }>(sql`
+        select distinct name as v from spans
+        where project_id = ${projectId} and parent_id is null and name is not null and start_time >= ${since}
+        order by 1 limit 100`),
+      this.db.execute<{ v: string }>(sql`
+        select distinct model as v from spans
+        where project_id = ${projectId} and model is not null and start_time >= ${since}
+        order by 1 limit 100`),
+      this.db.execute<{ v: string }>(sql`
+        select distinct unnest(tags) as v from spans
+        where project_id = ${projectId} and parent_id is null and start_time >= ${since}
+        order by 1 limit 100`),
+    ]);
+    const vals = (rows: Iterable<{ v: string }>) => [...rows].map((r) => r.v);
+    return { names: vals(names), models: vals(models), tags: vals(tags) };
+  }
+
+  getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]> {
+    return this.db
+      .select(summaryColumns)
+      .from(spans)
+      .where(and(eq(spans.projectId, projectId), eq(spans.traceId, traceId)))
+      .orderBy(sql`${spans.startTime} asc nulls last`, asc(spans.id));
+  }
+
+  async getSpan(projectId: string, traceId: string, spanId: string): Promise<SpanRow | null> {
+    const [row] = await this.db
+      .select()
+      .from(spans)
+      .where(and(eq(spans.projectId, projectId), eq(spans.traceId, traceId), eq(spans.id, spanId)))
+      .limit(1);
+    return row ?? null;
+  }
+}

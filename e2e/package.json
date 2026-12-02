@@ -1,0 +1,13 @@
+{
+  "name": "@agentscope/e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.49.1",
+    "postgres": "^4.2.0"
+  }
+}

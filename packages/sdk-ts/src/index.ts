@@ -1,0 +1,12 @@
+export { wrapAnthropic } from "./anthropic.ts";
+export {
+  AgentScope,
+  type AgentScopeOptions,
+  describeError,
+  getDefaultScope,
+  type Redactor,
+  type SpanHandle,
+  type SpanOptions,
+  type SpanUpdate,
+} from "./client.ts";
+export { redactKeys } from "./redact.ts";

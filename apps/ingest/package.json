@@ -1,0 +1,20 @@
+{
+  "name": "@agentscope/ingest",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=../../.env src/server.ts",
+    "start": "tsx --env-file=../../.env src/server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentscope/db": "workspace:*",
+    "@agentscope/schema": "workspace:*",
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.23",
+    "ioredis": "^6.1.1",
+    "postgres": "^4.2.0"
+  }
+}

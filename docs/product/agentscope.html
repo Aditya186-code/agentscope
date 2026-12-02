@@ -1,0 +1,287 @@
+<title>AgentScope</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one calm reading column (max 960px) with a product-like trace viewer as the centrepiece. */
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --fg: #151a23;
+  --muted: #5b6474;
+  --line: #e3e6ec;
+  --accent: #2f5bea;
+  --accent-soft: #e8eefd;
+  --agent: #5b6474;
+  --llm: #7c4ddb;
+  --tool: #c27a12;
+  --retrieval: #12857a;
+  --error: #d1373b;
+  --ok: #1f8a4c;
+  --sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1116; --surface: #151a22; --fg: #e7eaf0; --muted: #98a2b3; --line: #252c38;
+    --accent: #7d97ff; --accent-soft: #1b2440;
+    --agent: #98a2b3; --llm: #a98bf0; --tool: #e3a347; --retrieval: #3cc0b2; --error: #ff6b6e; --ok: #4cc77f;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1116; --surface: #151a22; --fg: #e7eaf0; --muted: #98a2b3; --line: #252c38;
+  --accent: #7d97ff; --accent-soft: #1b2440;
+  --agent: #98a2b3; --llm: #a98bf0; --tool: #e3a347; --retrieval: #3cc0b2; --error: #ff6b6e; --ok: #4cc77f;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 48px 72px;
+}
+.wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 64px; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 700; letter-spacing: -0.02em; }
+h2 { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.01em; }
+h3 { font-size: 1rem; font-weight: 600; }
+p { margin: 0; max-width: 65ch; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); }
+.muted { color: var(--muted); }
+section { display: flex; flex-direction: column; gap: 20px; }
+.lede { font-size: 1.15rem; color: var(--muted); }
+.hero { display: flex; flex-direction: column; gap: 16px; }
+.hero strong { color: var(--fg); font-weight: 600; }
+code, .mono { font-family: var(--mono); font-size: 0.9em; }
+
+/* Questions */
+.questions { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.q { padding: 16px 18px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.q b { font-weight: 600; }
+
+/* Trace viewer */
+.viewer { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.viewer-head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.viewer-head .name { font-weight: 600; font-size: 14px; }
+.stat { font-family: var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.stat b { color: var(--fg); font-weight: 500; }
+.pill { font-family: var(--mono); font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.pill.err { color: var(--error); }
+.pill.ex { color: var(--muted); }
+.scroll { overflow-x: auto; }
+.rows { min-width: 640px; }
+.row { display: grid; grid-template-columns: 230px 1fr 120px; align-items: center; gap: 12px; padding: 7px 16px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.row.sel { background: var(--accent-soft); }
+.row.head { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.span-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.span-name span.n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.indent-1 { padding-left: 18px; } .indent-2 { padding-left: 36px; }
+.track { position: relative; height: 14px; }
+.bar { position: absolute; top: 2px; height: 10px; border-radius: 2px; }
+.meta { font-family: var(--mono); font-size: 12px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.agent { background: var(--agent); } .llm { background: var(--llm); } .tool { background: var(--tool); } .retrieval { background: var(--retrieval); }
+.bar.failed { background: var(--error); }
+.inspector { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1px; background: var(--line); border-top: 1px solid var(--line); }
+.inspector > div { background: var(--surface); padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.inspector .k { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.inspector pre { margin: 0; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Loop */
+.loop { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; counter-reset: step; }
+.step { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.step::before { counter-increment: step; content: counter(step); font-family: var(--mono); font-size: 12px; color: var(--accent); }
+.step p { font-size: 14px; color: var(--muted); }
+
+/* Differentiators */
+.diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px 32px; }
+.diff > div { display: flex; flex-direction: column; gap: 6px; }
+.diff p { color: var(--muted); font-size: 14px; }
+
+/* Architecture */
+.arch { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: stretch; gap: 10px; }
+.node { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+.node small { font-family: var(--mono); color: var(--muted); font-size: 11px; }
+.arrow { align-self: center; color: var(--muted); font-family: var(--mono); }
+@media (max-width: 720px) {
+  .arch { grid-template-columns: 1fr; }
+  .arrow { transform: rotate(90deg); justify-self: center; }
+}
+
+/* Snippet */
+pre.code { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 0; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.55; }
+.c { color: var(--muted); } .kw { color: var(--accent); }
+
+/* Progress */
+.timeline { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.wk { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wk .bar2 { height: 6px; border-radius: 3px; background: var(--line); position: relative; overflow: hidden; }
+.wk .bar2 i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+.wk small { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.wk span { font-size: 12px; line-height: 1.3; }
+.wk.now small { color: var(--accent); }
+@media (max-width: 640px) { .timeline { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 16px; } }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+td, th { text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 500; }
+td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 20px; }
+</style>
+
+<div class="wrap">
+
+  <header class="hero">
+    <div class="eyebrow">AgentScope · product brief</div>
+    <h1>See exactly why your AI agent did that.</h1>
+    <p class="lede">AgentScope records every step an AI agent takes (each model call, each tool call, every token and cent) so you can <strong>debug a bad run in a minute</strong>, <strong>turn that run into a test</strong>, and <strong>stop the same mistake from shipping again</strong>.</p>
+    <p class="muted">Think of it as Sentry for AI agents: errors and performance monitoring, built for software that thinks in loops.</p>
+  </header>
+
+  <section>
+    <div class="eyebrow">The problem</div>
+    <h2>Agents fail quietly, and nobody can see inside them</h2>
+    <p class="muted">An agent is a loop: the model reads, decides, calls a tool, reads the result, decides again. When the final answer is wrong, the cause is buried somewhere in that loop. Teams shipping agents keep asking the same three questions and have no fast way to answer them.</p>
+    <div class="questions">
+      <div class="q"><b>“Why did this run go wrong?”</b><span class="muted">Which step picked the wrong tool, misread a result, or looped?</span></div>
+      <div class="q"><b>“Why did this one run cost $4?”</b><span class="muted">Which call burned the tokens, and was the cache used?</span></div>
+      <div class="q"><b>“Did my prompt change make it better or worse?”</b><span class="muted">Across real cases, not one example you tried by hand.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">What you see</div>
+    <h2>One trace, every step, with time and cost</h2>
+    <p class="muted">Each run becomes a <b>trace</b>. Each step inside it is a <b>span</b>, nested under the step that caused it. Below is an example of the trace viewer for a customer-support agent that gave a wrong refund answer.</p>
+
+    <div class="viewer" aria-label="Example trace">
+      <div class="viewer-head">
+        <span class="name">support-agent</span>
+        <span class="pill err">error</span>
+        <span class="stat">duration <b>4.20 s</b></span>
+        <span class="stat">tokens <b>14,820</b></span>
+        <span class="stat">cost <b>$0.0412</b></span>
+        <span class="pill ex">example data</span>
+      </div>
+      <div class="scroll">
+        <div class="rows">
+          <div class="row head"><span>Span</span><span>Timeline · 0 to 4.2 s</span><span style="text-align:right">Time · Cost</span></div>
+          <div class="row"><span class="span-name"><i class="dot agent"></i><span class="n">support-agent</span></span><span class="track"><i class="bar agent" style="left:0;width:100%"></i></span><span class="meta">4.20 s · $0.0412</span></div>
+          <div class="row"><span class="span-name indent-1"><i class="dot llm"></i><span class="n">plan · claude-opus-5-5</span></span><span class="track"><i class="bar llm" style="left:1%;width:26%"></i></span><span class="meta">1.10 s · $0.0160</span></div>
+          <div class="row"><span class="span-name indent-1"><i class="dot tool"></i><span class="n">lookup_order</span></span><span class="track"><i class="bar tool" style="left:28%;width:1.5%"></i></span><span class="meta">50 ms · —</span></div>
+          <div class="row"><span class="span-name indent-1"><i class="dot retrieval"></i><span class="n">search_refund_policy</span></span><span class="track"><i class="bar retrieval" style="left:30%;width:7%"></i></span><span class="meta">290 ms · —</span></div>
+          <div class="row sel"><span class="span-name indent-1"><i class="dot llm"></i><span class="n">decide · claude-opus-5-5</span></span><span class="track"><i class="bar failed" style="left:38%;width:33%"></i></span><span class="meta">1.40 s · $0.0190</span></div>
+          <div class="row"><span class="span-name indent-2"><i class="dot tool"></i><span class="n">issue_refund</span></span><span class="track"><i class="bar tool" style="left:72%;width:3%"></i></span><span class="meta">120 ms · —</span></div>
+          <div class="row"><span class="span-name indent-1"><i class="dot llm"></i><span class="n">respond · claude-sonnet-5-5</span></span><span class="track"><i class="bar llm" style="left:76%;width:23%"></i></span><span class="meta">0.95 s · $0.0062</span></div>
+        </div>
+      </div>
+      <div class="inspector">
+        <div><span class="k">Selected span · input</span><pre>order #4471, shipped 41 days ago
+policy chunk: "refunds within 30 days"</pre></div>
+        <div><span class="k">Output</span><pre>tool_use: issue_refund(order=4471)</pre></div>
+        <div><span class="k">Why it's flagged</span><pre>Refund issued outside the 30-day window.
+Judge score 1/5 · "ignored policy"</pre></div>
+        <div><span class="k">Next actions</span><pre>▸ Replay from this step
+▸ Add to dataset "refund-cases"</pre></div>
+      </div>
+    </div>
+    <div class="legend"><span><i class="dot agent"></i>agent</span><span><i class="dot llm"></i>LLM call</span><span><i class="dot tool"></i>tool call</span><span><i class="dot retrieval"></i>retrieval</span><span><i class="dot" style="background:var(--error)"></i>flagged step</span></div>
+  </section>
+
+  <section>
+    <div class="eyebrow">The core loop</div>
+    <h2>From a bad run to a guarded release</h2>
+    <p class="muted">Every feature serves one loop. Each step feeds the next, which is why the order matters.</p>
+    <div class="loop">
+      <div class="step"><h3>Capture</h3><p>Two lines of SDK code record every run in production, with no slowdown to your app.</p></div>
+      <div class="step"><h3>Inspect</h3><p>Open the trace and find the step that went wrong, with its exact prompt, output, tokens and cost.</p></div>
+      <div class="step"><h3>Replay</h3><p>Edit the prompt or swap the model, then re-run from that step. Recorded tool results are reused, so nothing real is touched.</p></div>
+      <div class="step"><h3>Test</h3><p>Save the failing run as a test case. Collected failures become an eval dataset you score automatically.</p></div>
+      <div class="step"><h3>Guard</h3><p>Every pull request runs the evals in CI. If quality drops or cost jumps, the PR fails with a clear comment.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Why AgentScope</div>
+    <h2>What makes it different</h2>
+    <p class="muted">Tracing tools exist. AgentScope competes on the workflow that comes after you find the problem.</p>
+    <div class="diff">
+      <div><h3>Trace to test in one click</h3><p>Any production failure becomes a regression test. Your test suite grows from real mistakes instead of invented examples.</p></div>
+      <div><h3>Replay from any step</h3><p>Fix a prompt and see the new run next to the old one: what changed at each step, in output, tokens and cost.</p></div>
+      <div><h3>Evals that block bad releases</h3><p>A CLI and GitHub Action compare every change against the main branch and fail on regressions you define.</p></div>
+      <div><h3>Fast, and works with anything</h3><p>The SDK never blocks your code. Standard OpenTelemetry data is accepted, so any framework works without our SDK.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="eyebrow">Using it</div>
+    <h2>Two lines to start</h2>
+<pre class="code"><span class="kw">import</span> { AgentScope, wrapAnthropic } <span class="kw">from</span> "@agentscope/sdk";
+
+<span class="kw">const</span> scope  = <span class="kw">new</span> AgentScope({ apiKey: process.env.AGENTSCOPE_API_KEY });
+<span class="kw">const</span> claude = wrapAnthropic(<span class="kw">new</span> Anthropic());   <span class="c">// every model call is recorded</span>
+
+<span class="kw">await</span> scope.trace("support-agent", { input: question }, <span class="kw">async</span> (t) =&gt; {
+  <span class="kw">const</span> plan  = <span class="kw">await</span> claude.messages.create({ ... });
+  <span class="kw">const</span> order = <span class="kw">await</span> t.span("lookup_order", { type: "tool" }, () =&gt; db.order(id));
+  <span class="kw">return</span> answer;
+});</pre>
+  </section>
+
+  <section>
+    <div class="eyebrow">How it works</div>
+    <h2>Built for speed from the first line</h2>
+    <div class="arch">
+      <div class="node"><b>Your agent + SDK</b><small>batches spans in the background, never throws into your code</small></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="node"><b>Ingest API</b><small>checks the API key from memory, validates, accepts in milliseconds</small></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="node"><b>Storage + dashboard</b><small>Postgres now, ClickHouse for scale; web dashboard reads from it</small></div>
+    </div>
+    <table>
+      <thead><tr><th>Promise</th><th>Target</th></tr></thead>
+      <tbody>
+        <tr><td>Overhead the SDK adds to your agent</td><td class="num">&lt; 0.1 ms per step</td></tr>
+        <tr><td>Accepting a batch of spans</td><td class="num">&lt; 20 ms (p99)</td></tr>
+        <tr><td>Opening a trace with 10,000 steps</td><td class="num">&lt; 300 ms</td></tr>
+        <tr><td>JavaScript per dashboard page</td><td class="num">&lt; 150 KB</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="eyebrow">Who it's for</div>
+    <h2>Teams putting agents in front of real users</h2>
+    <p class="muted">Developers and small AI teams building support bots, coding agents, research assistants and internal automations, on Claude or any other model. They already know their agent is wrong sometimes. They need to see where, fix it fast, and be sure it stays fixed.</p>
+  </section>
+
+  <section>
+    <div class="eyebrow">Build progress</div>
+    <h2>Week 1 of 8</h2>
+    <div class="timeline">
+      <div class="wk now"><div class="bar2"><i style="width:60%"></i></div><small>W1 · now</small><span>SDK, ingest, storage</span></div>
+      <div class="wk"><div class="bar2"></div><small>W2</small><span>Dashboard, trace viewer</span></div>
+      <div class="wk"><div class="bar2"></div><small>W3</small><span>Queue, ClickHouse, charts</span></div>
+      <div class="wk"><div class="bar2"></div><small>W4</small><span>Replay and diff</span></div>
+      <div class="wk"><div class="bar2"></div><small>W5</small><span>Datasets, evals</span></div>
+      <div class="wk"><div class="bar2"></div><small>W6</small><span>CLI and CI</span></div>
+      <div class="wk"><div class="bar2"></div><small>W7</small><span>Python, OTel, alerts</span></div>
+      <div class="wk"><div class="bar2"></div><small>W8</small><span>Deploy and launch</span></div>
+    </div>
+    <table>
+      <thead><tr><th>Done so far</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Day 1 · Monorepo, local databases, span format, ingest API</td><td>Valid data accepted, bad data rejected</td></tr>
+        <tr><td>Day 2 · Spans saved to Postgres, one query per batch</td><td class="num">~4,800 spans/s</td></tr>
+        <tr><td>Day 3 · API keys and cost per model call</td><td class="num">47 tests passing</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>AgentScope is a working name. The trace above is illustrative example data, not a real customer run.</footer>
+</div>

@@ -1,0 +1,37 @@
+{
+  "name": "agentscope",
+  "private": true,
+  "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "check": "pnpm lint && pnpm typecheck && pnpm test",
+    "infra:up": "docker compose up -d --wait",
+    "infra:down": "docker compose down",
+    "infra:reset": "docker compose down -v && docker compose up -d --wait",
+    "infra:logs": "docker compose logs -f",
+    "db:generate": "pnpm --filter @agentscope/db db:generate",
+    "db:migrate": "pnpm --filter @agentscope/db db:migrate",
+    "db:seed": "pnpm --filter @agentscope/db db:seed",
+    "db:studio": "pnpm --filter @agentscope/db db:studio",
+    "bootstrap": "pnpm infra:up && pnpm db:migrate && pnpm db:seed",
+    "db:create-key": "pnpm --filter @agentscope/db db:create-key",
+    "example": "pnpm --filter @agentscope/example-support-agent start",
+    "e2e": "pnpm --filter @agentscope/e2e e2e"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "turbo": "^2.11.13",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
