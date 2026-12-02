@@ -12,7 +12,9 @@
   "dependencies": {
     "@agentscope/db": "workspace:*",
     "@agentscope/queue": "workspace:*",
+    "@agentscope/replay": "workspace:*",
     "@agentscope/schema": "workspace:*",
+    "@anthropic-ai/sdk": "^1.16.0",
     "bullmq": "^6.7.10",
     "ioredis": "^6.1.1"
   }

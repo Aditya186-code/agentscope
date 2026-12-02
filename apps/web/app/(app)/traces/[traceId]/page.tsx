@@ -38,5 +38,8 @@ export default async function TracePage({
     tags: s.tags ?? [],
   }));
 
-  return <TraceView traceId={traceId} spans={spans} initialSpanId={span ?? null} />;
+  const replayOf = rows.find((s) => s.parentId === null)?.attributes?.replayOf ?? null;
+  return (
+    <TraceView traceId={traceId} spans={spans} initialSpanId={span ?? null} replayOf={replayOf} />
+  );
 }

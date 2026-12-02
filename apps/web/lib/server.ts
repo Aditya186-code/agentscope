@@ -1,10 +1,15 @@
 import "server-only";
 import { createDb, createSpanStore } from "@agentscope/db";
+import { createReplayQueue } from "@agentscope/queue";
 import { Redis } from "ioredis";
 
 // Only the connection pool is kept on globalThis (so dev hot reloads don't open new pools).
 // The store is rebuilt per module load so code changes to it are picked up.
-const g = globalThis as unknown as { __asDb?: ReturnType<typeof createDb>; __asRedis?: Redis };
+const g = globalThis as unknown as {
+  __asDb?: ReturnType<typeof createDb>;
+  __asRedis?: Redis;
+  __asReplayQueue?: ReturnType<typeof createReplayQueue>;
+};
 
 function connect() {
   const url = process.env.DATABASE_URL;
@@ -22,4 +27,12 @@ export function redis(): Redis {
   if (!url) throw new Error("REDIS_URL is not set (repo-root .env)");
   g.__asRedis ??= new Redis(url, { lazyConnect: true, maxRetriesPerRequest: 1 });
   return g.__asRedis;
+}
+
+/** Producer for replay jobs (the worker runs them). */
+export function replayQueue() {
+  const url = process.env.REDIS_URL;
+  if (!url) throw new Error("REDIS_URL is not set (repo-root .env)");
+  g.__asReplayQueue ??= createReplayQueue(url);
+  return g.__asReplayQueue;
 }

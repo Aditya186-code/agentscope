@@ -1,0 +1,60 @@
+# Decisions & gotchas (check here before re-deriving design)
+
+Verified against code as of Week 4. One bullet per decision; add new ones at the end of their section.
+
+## Ingest / SDK
+
+- SDK generates span ids → ingest is idempotent on retries. start + end events merge into one row (`mergeEvents`); an end arriving before its start still works.
+- SDK: batches every 1 s or 100 events, timer `unref`'d; failed send retried once then dropped (`scope.dropped`); queue capped at 10k; one warning per problem type. User errors recorded then rethrown unchanged. No API key → SDK disabled.
+- Sampling decided once per trace (trace is complete or absent). Redactor that throws → value becomes `"[redaction failed]"`.
+- `wrapAnthropic` records the full request params (replay needs them); streaming calls pass through untraced.
+- Cost computed on write only when model + usage are in the same batch (SDK always puts `model` on `span-end`). `promptTokens` = uncached input; cache read/write priced separately. Unknown model → `null`, never guessed.
+- Payloads > 256 KB stored as a preview with `_truncated: true` (replay refuses those steps).
+- Ingest: validate → enqueue → 202; Redis down → 503 `{retry:true}` (queue connection has no offline queue, fails fast). App is a `createApp(deps)` factory so tests inject fakes.
+- API keys: `as_live_` + 32 random bytes, SHA-256 only, prefix kept for display. `ApiKeyResolver` caches valid keys 60 s / unknown 5 s / max 10k; malformed keys rejected before hashing; `last_used_at` written ≤ 1/min in background.
+- Instant revocation: `revokeKeyAction` publishes the key id on Redis `KEY_REVOKED_CHANNEL`; ingest subscribes and `evict`s (TTL is only the fallback).
+
+## Worker / queue
+
+- Micro-batching (`createBatcher`): buffer up to 5,000 events or 50 ms, then one `writeEvents` per project; each job's promise settles with its write, so BullMQ retries exactly the failed jobs. One write per job capped at ~6k spans/s.
+- Ingest jobs: 8 attempts, exponential backoff from 500 ms. FK violation (`23503`, project deleted) → `UnrecoverableError`, no retry.
+- Postgres writes chunked at 1,000 rows (bind-parameter limit); PG can't upsert the same row twice in one statement, hence merge-in-memory first.
+- ClickHouse has no FKs: worker purges deleted projects' spans hourly (`purgeDeletedProjects`).
+- Replay jobs: 1 attempt (costs money; user retries), `jobId` = pre-assigned `replayTraceId` so the UI can open it immediately; worker concurrency 4; uses `messages.stream().finalMessage()` to avoid timeouts.
+
+## Storage
+
+- `SpanStore` is the only span read/write path; every store test runs against BOTH PG and CH (`db/test/stores.ts`). `createSpanStore()` picks CH iff `CLICKHOUSE_URL`.
+- PG: PK `(project_id, id)`, index `(project_id, trace_id)`, partial index on root spans by `start_time desc` for the list. Upsert = `ON CONFLICT DO UPDATE SET col = coalesce(excluded.col, spans.col)`.
+- CH `spans`: `AggregatingMergeTree`, every non-key column `SimpleAggregateFunction(anyLast, Nullable(T))`; anyLast skips NULLs so start/end rows merge like the PG coalesce. Merges are eventual → reads still `GROUP BY span_id`.
+- CH `traces`: one small row per trace via `traces_mv`, used by list/filters/facets/overview. Its tokens/cost are SUMS → a batch delivered twice double-counts there (trace detail reads `spans`, exact). Reads GROUP BY trace_id (parts may be unmerged).
+- CH aliases are prefixed `a_` (`a_start`, `a_root`, `a_cost`…): ClickHouse lets a SELECT alias shadow a same-named column in WHERE/HAVING. Same reason `spans()` doesn't select `trace_id`.
+- `listTraces` on CH is two-phase: (1) find ≤ limit+1 trace ids — root-field filters as WHERE on root rows, whole-trace filters (status/model/cost/duration) add only the aggregates they need in HAVING; (2) load full rollups for those ids. Single-query version was 235 ms @ 1M spans; now ~55 ms.
+- Cursor pagination `(start_time, root id)` desc, never OFFSET. CH search: root name + first 500 chars of root input (`input_preview`); PG search uses ILIKE with `%`/`_` escaped.
+- CH DDL is a list of idempotent statements (`CLICKHOUSE_MIGRATIONS`) run by `pnpm db:migrate`; schema changes = append an ALTER, don't edit the CREATE.
+- Migrations live in `db/src/migrate.ts` (not a folder import) because Next tried to bundle the migrations folder.
+- Integration tests use the `agentscope_test` DB in PG and CH, created by Vitest global setup; each test uses a fresh project, no truncation.
+
+## Web
+
+- Auth: Better Auth email/password; session cookie cache 5 min. First sign-up on a local install claims the seeded `Dev` org; later users get `<Name>'s workspace`. GitHub sign-in only when `GITHUB_CLIENT_ID/SECRET` set.
+- `lib/server.ts` keeps only the DB pool / Redis / queue on `globalThis`; the store is rebuilt per module load (caching it served stale methods after edits in dev).
+- JS budget: React DOM ~70 KB + Next ~55 KB of the ~141 KB gz; our code ~15 KB. Anything not needed for first paint → `next/dynamic` (palette, replay dialog). `better-auth/react` (~11 KB) replaced by `lib/auth-client.ts`. Measure without the `noModule` polyfill chunk (~38 KB; early logs wrongly counted it).
+- Charts: `TimeChart` (~2 KB, SVG + HTML labels, server-rendered) instead of uPlot; deliberate divergence from PLAN §10.
+- Trace payloads load lazily per selected span via `/api/traces/:t/spans/:s`; selected span in URL `?span=`. Trace tree not virtualized yet (10k spans untested).
+- Filters live in the URL; parsing never throws (bad values ignored).
+- `apps/web/AGENTS.md` is (re)written by `next dev`; Next 16 APIs differ from training data, check `node_modules/next/dist/docs/`.
+
+## Replay (Week 4)
+
+- Engine (`packages/replay`) is pure; the model call is injected (testable offline).
+- Tool mocks keyed by `toolKey(name, stableStringify(args))` (sorted keys, undefined dropped). Recordings come from tool_use/tool_result pairs in recorded LLM requests first, tool spans as fallback. Repeated identical calls consume recordings in order (last one reused).
+- Unrecorded tool call → stop, status `diverged` (we never run user tools). Other statuses: `completed`, `max_turns` (default 10), `error`.
+- Edits supported: system, model, maxTokens (`applyEdits` clones, strips `stream`).
+- Replay written as a new trace: root id `${traceId}-root`, tag `replay`, attributes `replayOf`/`replayFrom`; spans written per step so the UI shows progress.
+- Provider keys: AES-256-GCM, stored as `v1.<iv>.<tag>.<ciphertext>` (base64url). Key = `AGENTSCOPE_ENCRYPTION_KEY` (32 bytes base64) else HKDF-SHA256 of `BETTER_AUTH_SECRET`; changing either makes stored keys unreadable. Decrypted only in the worker. Optional base URL must be https (http://localhost in dev) to block SSRF.
+
+## Tooling
+
+- Biome (not ESLint/Prettier), `recommended` preset, line width 100, double quotes, organize-imports on; ignores `docs/product`, `next-env.d.ts`. Suppress with `// biome-ignore lint/<group>/<rule>: <reason>` (existing uses: a11y rules on keyboard-driven rows/charts, array-index keys on static lists). `pnpm format` fixes formatting + import order.
+- Plain `grep -r` hits `apps/web/.next` (huge source maps); use `git grep` (add `--untracked` for new files).

@@ -3,6 +3,7 @@ export * from "./clickhouse/client.ts";
 export * from "./clickhouse/store.ts";
 export * from "./client.ts";
 export * from "./merge.ts";
+export * from "./provider-keys.ts";
 export * from "./schema.ts";
 export * from "./span-store.ts";
 export * from "./store-factory.ts";

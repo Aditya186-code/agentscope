@@ -1,0 +1,46 @@
+# Code map (read this before opening source)
+
+Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import as `@agentscope/<pkg>`.
+
+## packages/
+
+- `schema/src/span.ts` — Zod ingest contract: `SpanStart`, `SpanEnd`, `IngestEvent` (discriminated on `type`), `IngestBatch` (≤ `MAX_BATCH_SIZE`=500), `Usage`, `SPAN_TYPES`. Only place span types are defined.
+- `db/src/schema.ts` — Drizzle tables: organizations, projects, api_keys, provider_keys, spans (PG span store), users/sessions/accounts/verifications (Better Auth), memberships. Migrations in `db/drizzle/NNNN_*.sql`.
+- `db/src/span-store.ts` — `SpanStore` interface (writeEvents, getTrace, listTraces, getTraceFacets, getTraceSpans, getSpan, getOverview) + `PostgresSpanStore`, `fillBuckets`, `decodeCursor`, types `TraceSummary/TraceFilters/Overview…`.
+- `db/src/clickhouse/schema.ts` — `CLICKHOUSE_MIGRATIONS` DDL list (`spans`, `traces`, `traces_mv`), run in order every `db:migrate`; `clickhouse/client.ts` — `createClickHouse`, `migrateClickHouse`; `clickhouse/store.ts` — `ClickHouseSpanStore`, `previewText`, `purgeDeletedProjects`.
+- `db/src/store-factory.ts` — `createSpanStore(db)` / `spanStoreKind()`: CH if `CLICKHOUSE_URL`, else PG.
+- `db/src/merge.ts` — `mergeEvents` (start+end → one row, cost via pricing), `truncatePayload` (256 KB → preview + `_truncated`).
+- `db/src/api-keys.ts` — `generateApiKey`, `hashApiKey`, `createApiKey`, `ApiKeyResolver`/`createDbApiKeyResolver` (cached), `KEY_REVOKED_CHANNEL`, `listApiKeys`, `revokeApiKey`, `findProjectBySlug`.
+- `db/src/provider-keys.ts` — `encryptSecret`/`decryptSecret` (AES-256-GCM), `encryptionKey`, `validateBaseUrl`, `set/get/list/deleteProviderKey`.
+- `db/src/workspaces.ts` — `provisionWorkspace` (on sign-up), `listUserProjects`, `createProject`.
+- `db/src/migrate.ts` — `migrateDb`; `db/src/scripts/` — migrate, seed, create-key, backfill-clickhouse.
+- `db/test/` — `global-setup.ts` (creates `agentscope_test` in PG + CH), `stores.ts` `makeStores()` (runs a test against both stores), `env.ts`.
+- `queue/src/index.ts` — BullMQ: `createIngestQueue`, `IngestJob`, `ingestJobOptions`, `workerConnection`; `createReplayQueue`, `ReplayJob`, `REPLAY_QUEUE`.
+- `replay/src/index.ts` — pure replay engine: `runReplay`, `recordedToolResults`, `toolKey`, `stableStringify`, `applyEdits`, `cannotReplay`. Model call injected.
+- `pricing/src/` — `prices.ts` price table (Claude models), `cost.ts` cost calc + model-id normalisation; unknown model → null.
+- `sdk-ts/src/` — `client.ts` `AgentScope` (trace/span/startSpan/flush/shutdown, batching, sampling, redact), `anthropic.ts` `wrapAnthropic`, `redact.ts` `redactKeys`, `json.ts` JSON-safe snapshot.
+
+## apps/
+
+- `ingest/src/app.ts` — `createApp(deps)` Hono factory: `GET /health`, `POST /v1/ingest` (auth → validate → enqueue → 202; 400/401/413/503). `server.ts` wires real deps + Redis revocation subscriber.
+- `worker/src/process.ts` — `createBatcher` (micro-batching), `createProcessor`. `main.ts` — ingest Worker, replay Worker, hourly CH purge, 10 s stats log. `replay.ts` — `runReplayJob` writes the replay as a new trace.
+- `web/lib/` — `server.ts` (`db`, `store`, `redis()`, `replayQueue()`; server-only), `session.ts` (`requireContext`, `getContext`, `PROJECT_COOKIE`), `auth.ts` (Better Auth server), `auth-client.ts` (25-line fetch client; use instead of `better-auth/react`), `filters.ts` (URL ⇄ `TraceFilters`, `tracesHref`), `overview.ts`, `format.ts` (fmtDuration/Cost/Tokens/Ago, previewInput).
+- `web/app/(app)/` — authed pages: `layout.tsx` (header, nav, switcher, palette host), `overview/` (+ `time-chart.tsx`), `traces/page.tsx` (list + `filter-bar.tsx`, `list-keys.tsx` j/k), `traces/[traceId]/` (`trace-view.tsx` tree/waterfall/inspector, `replay-dialog.tsx`), `compare/` (replay vs original; logic in `lib/compare.ts`), `settings/` (`keys-panel.tsx`, `provider-key-panel.tsx`), `palette/` (`commands.ts` ranking, lazy `palette.tsx`), `actions.ts` (ALL server actions).
+- `web/app/api/` — `auth/[...all]` (Better Auth), `traces/[traceId]/spans/[spanId]` (lazy span payload, `getContext()`→401).
+- `web/app/login/` — sign in / sign up form. `web/AGENTS.md`: Next 16 differs from training data; read `node_modules/next/dist/docs/` before Next APIs.
+
+## Other
+
+- `e2e/tests/*.spec.ts` + `helpers.ts` (`signUp`, `createKey`, `sendTrace`, `waitForTrace`, `row`); `teardown.ts` deletes e2e-* users.
+- `bench/ingest.ts`, `bench/read.ts` — load/read benchmarks. `examples/support-agent/` — traced Claude agent (mock unless `ANTHROPIC_API_KEY`).
+- Docs: `docs/guide/*` (user-facing: architecture, sdk, ingest-api, dashboard, testing), `docs/log/*` (per-week logs), `ROADMAP.md` (tasks), `docs/PLAN.md` (digest: `docs/context/PLAN-summary.md`), gotchas: `docs/context/decisions.md`.
+
+## Where to change things
+
+- **Add a span field:** `schema/src/span.ts` → `db/src/schema.ts` + `pnpm db:generate` → `merge.ts` (`mergeEvents`) → CH: append to `CLICKHOUSE_MIGRATIONS` in `clickhouse/schema.ts` an `ALTER TABLE spans ADD COLUMN IF NOT EXISTS x SimpleAggregateFunction(anyLast, Nullable(T))` (the CREATEs are IF NOT EXISTS, so editing them won't touch existing DBs; `traces`/`traces_mv` too if the list needs it) + `toRow`/`SPAN_COLUMNS` in `clickhouse/store.ts` → SDK (`client.ts`/`anthropic.ts`) → tests in `span.test.ts`, `merge.test.ts`, `span-store.test.ts`.
+- **Add a store query:** add method to `SpanStore` in `span-store.ts`, implement in BOTH `PostgresSpanStore` and `ClickHouseSpanStore`, test via `makeStores()` (one test, two stores). Check `pnpm bench:read` (< 200 ms @ 1M spans).
+- **Add a dashboard page:** `web/app/(app)/<name>/page.tsx` server component, `const ctx = await requireContext()`, query `store.*(ctx.project.projectId, …)`; add to `nav.tsx` + `palette/commands.ts`; client parts small, non-first-paint UI via `next/dynamic`. API route: `getContext()` → 401.
+- **Add a mutation:** server action in `web/app/(app)/actions.ts` (re-checks session via `context()`, scoped to current project).
+- **Add a worker job:** queue name + job type + producer in `packages/queue`, consumer `new Worker(...)` in `worker/src/main.ts`, logic in its own testable file (see `replay.ts`/`process.ts`) with injected deps.
+- **Add a Postgres table:** `db/src/schema.ts` → `pnpm db:generate` → `pnpm db:migrate`; db fn in new `db/src/<x>.ts`, export from `db/src/index.ts`.
+- **Add an e2e test:** `e2e/tests/<flow>.spec.ts` using `helpers.ts`; only for critical flows; users must be `e2e-*@agentscope.local`.

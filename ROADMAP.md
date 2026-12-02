@@ -2,7 +2,7 @@
 
 Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
 
-**Current focus:** Week 4 — replay & diff. Day logs: `docs/log/`
+**Current focus:** Week 5 — datasets, scorers, experiments. Day logs: `docs/log/`
 
 ---
 
@@ -45,10 +45,10 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 
 ## Week 4 — Replay & diff
 
-- [ ] Store full LLM request params on llm spans
-- [ ] Encrypted provider keys per project
-- [ ] "Replay from this step": edit system/prompt/model → re-run with recorded tool mocks, divergence detection
-- [ ] Side-by-side run diff (steps, outputs, tokens, cost)
+- [x] Store full LLM request params on llm spans (`wrapAnthropic` already records the whole request)
+- [x] Encrypted provider keys per project (AES-256-GCM, Settings → Model provider)
+- [x] "Replay from this step": edit system/prompt/model → re-run with recorded tool mocks, divergence detection
+- [x] Side-by-side run diff (steps, outputs, tokens, cost) at `/compare`
 - **Demo:** take a bad trace, fix the prompt in the UI, replay, see the improved diff
 
 ## Week 5 — Datasets, scorers, experiments
@@ -88,3 +88,10 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - Sessions view (multi-turn conversations)
 - Team roles, usage-based billing, self-host Helm chart
 - Online evals (score a sample of production traces automatically)
+- From `docs/research/post-week-8-roadmap.md` (Dec 2026 competitive research):
+  - **Agent Issues**: detectors for loops, stuck agents, swallowed tool errors, step-limit hits, cost spikes; grouped like Sentry issues, linked to replay + datasets
+  - **"Why did this fail?"** Claude assistant that points at the failing step and pre-fills a replay fix
+  - **Replay v2**: batch replay as an experiment / CI gate
+  - Cost + loop alerts, opt-in SDK budget guard; AgentScope MCP server + public API
+  - Harden provider-key storage before launch (a competitor's 2026 breach forced key rotation): KMS/envelope keys, key-use audit log
+  - OTel GenAI attribute mapping on ingest; pricing for non-Claude models

@@ -53,6 +53,29 @@ export const apiKeys = pgTable("api_keys", {
 });
 
 /**
+ * LLM provider keys a project uses for replay (and LLM judges later).
+ * The key is AES-256-GCM encrypted (see provider-keys.ts); only the last 4
+ * characters are kept in clear for the UI.
+ */
+export const providerKeys = pgTable(
+  "provider_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull().$type<"anthropic">(),
+    encryptedKey: text("encrypted_key").notNull(),
+    last4: text("last4").notNull(),
+    /** Optional gateway/proxy URL (https; http://localhost allowed outside production). */
+    baseUrl: text("base_url"),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("provider_keys_project_provider_idx").on(t.projectId, t.provider)],
+);
+
+/**
  * One row per span. start and end events are merged into the same row (upsert),
  * so most columns are nullable: an end event can arrive before its start event.
  * Moves to ClickHouse in week 3 behind the same SpanStore interface.
