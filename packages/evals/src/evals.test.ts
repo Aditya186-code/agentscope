@@ -119,6 +119,16 @@ describe("compareExperiments", () => {
     expect(c.counts).toEqual({ regressed: 1, improved: 1, same: 1, added: 1, removed: 1 });
     expect(c.scorers).toEqual([{ name: "exact", a: 0.75, b: 0.75, delta: 0 }]);
   });
+  it("compares only scorers both runs have", () => {
+    const c = compareExperiments(
+      [{ itemId: "a", input: 1, scores: { exact: { score: 1 } } }],
+      [{ itemId: "a", input: 1, scores: { exact: { score: 1 }, judge: { score: 0 } } }],
+    );
+    expect(c.a.overall).toBe(1);
+    expect(c.b.overall).toBe(1);
+    expect(c.items[0]?.change).toBe("same");
+  });
+
   it("falls back to matching by input when there's no item id", () => {
     const c = compareExperiments(
       [{ input: { q: 1, x: 2 }, scores: {} }],

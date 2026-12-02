@@ -2,7 +2,7 @@
 
 Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
 
-**Current focus:** Week 6 — CLI & CI. Day logs: `docs/log/`
+**Current focus:** Week 7 — breadth (OTLP, Python SDK, MCP, alerts). Day logs: `docs/log/`
 
 ---
 
@@ -61,9 +61,9 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 
 ## Week 6 — CLI & CI
 
-- [ ] `packages/cli`: `agentscope eval run` with concurrency, scorers, upload
-- [ ] Baseline comparison + `--fail-on` thresholds
-- [ ] GitHub Action posting PR summary comment
+- [x] `packages/cli`: `agentscope eval run` with concurrency, scorers, upload
+- [x] Baseline comparison + `--fail-on` thresholds
+- [x] GitHub Action posting PR summary comment (`.github/actions/eval`; CI workflow for the repo too)
 - **Demo:** open a PR that makes the agent worse → CI fails with a clear comment
 
 ## Week 7 — Breadth

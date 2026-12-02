@@ -102,9 +102,13 @@ export function summarize(results: ExperimentResult[]): ExperimentSummary {
   };
 }
 
-/** Mean of an item's scores (null without scores). */
-export const itemScore = (r: ExperimentResult): number | null =>
-  mean(Object.values(r.scores ?? {}).map((s) => s.score));
+/** Mean of an item's scores (null without scores), optionally only over `names`. */
+export const itemScore = (r: ExperimentResult, names?: Set<string>): number | null =>
+  mean(
+    Object.entries(r.scores ?? {})
+      .filter(([n]) => !names || names.has(n))
+      .map(([, s]) => s.score),
+  );
 
 /** Results are matched by dataset item id, else by input. */
 export const resultKey = (r: Pick<ExperimentResult, "itemId" | "input">) =>
@@ -138,6 +142,13 @@ export function compareExperiments(a: ExperimentResult[], b: ExperimentResult[])
   const sa = summarize(a);
   const sb = summarize(b);
   const names = [...new Set([...Object.keys(sa.scores), ...Object.keys(sb.scores)])].sort();
+  // Only scorers both runs have are comparable; "overall" and item deltas use those.
+  const shared = new Set(names.filter((n) => n in sa.scores && n in sb.scores));
+  if (shared.size > 0 && shared.size < names.length) {
+    sa.overall = mean([...shared].map((n) => sa.scores[n] as number));
+    sb.overall = mean([...shared].map((n) => sb.scores[n] as number));
+  }
+  const only = shared.size ? shared : undefined;
   const scorers = names.map((name) => {
     const x = sa.scores[name] ?? null;
     const y = sb.scores[name] ?? null;
@@ -176,8 +187,8 @@ export function compareExperiments(a: ExperimentResult[], b: ExperimentResult[])
     if (!it.a) it.change = "added";
     else if (!it.b) it.change = "removed";
     else {
-      const x = it.a.error ? 0 : itemScore(it.a);
-      const y = it.b.error ? 0 : itemScore(it.b);
+      const x = it.a.error ? 0 : itemScore(it.a, only);
+      const y = it.b.error ? 0 : itemScore(it.b, only);
       it.delta = x !== null && y !== null ? y - x : null;
       it.change =
         it.delta === null || Math.abs(it.delta) < EPS

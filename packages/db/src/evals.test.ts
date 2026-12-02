@@ -9,6 +9,7 @@ import {
   getDatasetByName,
   getExperiment,
   isUniqueViolation,
+  latestExperiment,
   listDatasetItems,
   listDatasets,
   listExperiments,
@@ -116,6 +117,28 @@ describe("experiments", () => {
     expect((await listExperiments(db, pid, { datasetId: d.id })).map((x) => x.name)).toEqual([
       "prompt v1",
     ]);
+  });
+
+  it("finds the latest experiment on a dataset + branch (the CI baseline)", async () => {
+    const d = await createDataset(db, pid, "baseline-ds");
+    const mk = (name: string, branch: string) => ({
+      id: crypto.randomUUID(),
+      name,
+      datasetId: d.id,
+      branch,
+      scorers: [],
+      metadata: {},
+      results: [{ input: 1, scores: {} }],
+    });
+    await saveExperiment(db, pid, mk("old main", "main"), {});
+    await new Promise((r) => setTimeout(r, 5));
+    await saveExperiment(db, pid, mk("new main", "main"), {});
+    await saveExperiment(db, pid, mk("pr", "feat/x"), {});
+    expect((await latestExperiment(db, pid, { datasetId: d.id, branch: "main" }))?.name).toBe(
+      "new main",
+    );
+    expect((await latestExperiment(db, pid, { datasetId: d.id }))?.name).toBe("pr");
+    expect(await latestExperiment(db, other, { datasetId: d.id })).toBeNull();
   });
 
   it("drops a dataset id from another project", async () => {

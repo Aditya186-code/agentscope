@@ -326,3 +326,30 @@ describe("error capture", () => {
     expect(msg).toContain("at ");
   });
 });
+
+describe("shared context", () => {
+  it("spans from a second AgentScope instance nest under the first one's trace", async () => {
+    const sentA: unknown[] = [];
+    const sentB: unknown[] = [];
+    const mk = (sink: unknown[]) =>
+      new AgentScope({
+        apiKey: "as_live_test",
+        fetch: async (_u, init) => {
+          sink.push(...JSON.parse(String(init?.body)).batch);
+          return new Response(null, { status: 202 });
+        },
+      });
+    const a = mk(sentA);
+    const b = mk(sentB);
+    await a.trace("eval", async () => b.span("agent", async () => "ok"));
+    await Promise.all([a.flush(), b.flush()]);
+    const root = sentA.find((e) => (e as { type: string }).type === "span-start") as {
+      span: { id: string; traceId: string };
+    };
+    const child = sentB.find((e) => (e as { type: string }).type === "span-start") as {
+      span: { parentId: string; traceId: string };
+    };
+    expect(child.span.traceId).toBe(root.span.traceId);
+    expect(child.span.parentId).toBe(root.span.id);
+  });
+});

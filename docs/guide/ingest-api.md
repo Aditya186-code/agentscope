@@ -180,6 +180,10 @@ Same `Authorization` header. Returns the project's dataset by name with all item
 
 `404 {"error":"not_found"}` if there's no dataset with that name in the key's project.
 
+## `GET /v1/experiments/latest?dataset=<name>&branch=<branch>`
+
+The newest experiment on that dataset (and branch, if given) with all results: the CLI's `--baseline`. `400` without `dataset`, `404` when there's none.
+
 ## `POST /v1/experiments`
 
 Uploads one experiment (schema: `ExperimentUpload` in `packages/schema/src/eval.ts`). Body limit 5 MB, 1–5,000 results.

@@ -1,0 +1,23 @@
+{
+  "name": "@agentscope/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "agentscope": "./bin/agentscope.mjs"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentscope/evals": "workspace:*",
+    "@agentscope/schema": "workspace:*",
+    "@agentscope/sdk": "workspace:*",
+    "@anthropic-ai/sdk": "^1.16.0",
+    "tsx": "^4.23.15"
+  }
+}

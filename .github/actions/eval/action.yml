@@ -1,0 +1,97 @@
+name: AgentScope eval
+description: >
+  Runs your agent over an AgentScope dataset, compares it with the baseline branch,
+  posts (or updates) one PR comment with the result, and fails the job on regressions.
+
+inputs:
+  dataset:
+    description: Dataset name in your AgentScope project
+    required: true
+  entry:
+    description: Eval entry file (exports `default async (input) => output` and optional `scorers`)
+    required: true
+  baseline:
+    description: Branch whose newest experiment is the baseline
+    default: main
+  fail-on:
+    description: 'Rules, e.g. "score<-0.05,cost>+20%,errors>0"'
+    default: "score<-0.05"
+  name:
+    description: Experiment name (default <branch>@<sha>)
+    default: ""
+  concurrency:
+    default: "5"
+  api-key:
+    description: AgentScope API key (use a secret)
+    required: true
+  endpoint:
+    description: AgentScope ingest URL
+    required: true
+  app-url:
+    description: AgentScope dashboard URL (for links in the comment)
+    default: ""
+  anthropic-api-key:
+    description: Optional, for llm_judge scorers
+    default: ""
+  command:
+    description: How to invoke the CLI (inside this repo `pnpm agentscope`; elsewhere `npx @agentscope/cli`)
+    default: npx --yes @agentscope/cli
+  comment:
+    description: Post a PR comment ("true"/"false")
+    default: "true"
+
+outputs:
+  passed:
+    description: '"true" when no --fail-on rule broke'
+    value: ${{ steps.run.outputs.passed }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        AGENTSCOPE_API_KEY: ${{ inputs.api-key }}
+        AGENTSCOPE_ENDPOINT: ${{ inputs.endpoint }}
+        AGENTSCOPE_APP_URL: ${{ inputs.app-url }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+      run: |
+        set +e
+        args=(eval run --dataset "${{ inputs.dataset }}" --entry "${{ inputs.entry }}" \
+          --baseline "${{ inputs.baseline }}" --fail-on "${{ inputs.fail-on }}" \
+          --concurrency "${{ inputs.concurrency }}" --summary "$RUNNER_TEMP/agentscope-eval.md")
+        if [ -n "${{ inputs.name }}" ]; then args+=(--name "${{ inputs.name }}"); fi
+        # On the baseline branch itself, just record a new baseline.
+        if [ "${GITHUB_REF_NAME}" = "${{ inputs.baseline }}" ] && [ -z "${GITHUB_HEAD_REF}" ]; then
+          args+=(--fail-on "")
+        fi
+        ${{ inputs.command }} "${args[@]}"
+        code=$?
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        if [ $code -eq 0 ]; then echo "passed=true" >> "$GITHUB_OUTPUT"; else echo "passed=false" >> "$GITHUB_OUTPUT"; fi
+        if [ -f "$RUNNER_TEMP/agentscope-eval.md" ]; then cat "$RUNNER_TEMP/agentscope-eval.md" >> "$GITHUB_STEP_SUMMARY"; fi
+        exit 0
+
+    - name: Comment on the PR
+      if: inputs.comment == 'true' && github.event_name == 'pull_request' && hashFiles(format('{0}/agentscope-eval.md', runner.temp)) != ''
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.pull_request.number }}
+      run: |
+        body_file="$RUNNER_TEMP/agentscope-eval.md"
+        # Update our previous comment (found by its hidden marker) instead of piling up new ones.
+        id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+          --jq '[.[] | select(.body | startswith("<!-- agentscope-eval -->"))][0].id // empty')
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$body_file" > /dev/null
+        else
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@"$body_file" > /dev/null
+        fi
+
+    - name: Verdict
+      shell: bash
+      run: |
+        code="${{ steps.run.outputs.code }}"
+        if [ "$code" = "1" ]; then echo "::error::AgentScope eval failed (--fail-on)"; exit 1; fi
+        if [ "$code" != "0" ]; then echo "::error::AgentScope eval could not run (exit $code)"; exit "$code"; fi

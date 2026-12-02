@@ -10,27 +10,14 @@ The loop: a trace goes wrong → save it as a test case → change the prompt/mo
 
 ## 2. Run an experiment
 
-Experiments run where your agent runs, then upload. Until the CLI lands (week 6), the example shows the whole flow:
+Experiments run where your agent runs (your machine or CI) and upload the results. Use the CLI with an entry file that exports your task (full reference: [ci.md](ci.md)):
 
 ```bash
 pnpm example:eval --dataset refunds --name "prompt v1"
-pnpm example:eval --dataset refunds --name "prompt v2" --system "You are an empathetic support agent…"
+SUPPORT_SYSTEM_PROMPT="You are an empathetic support agent…" pnpm example:eval --dataset refunds --name "prompt v2"
 ```
 
-It fetches `GET /v1/datasets/refunds`, runs the agent on each item (4 at a time, each run traced), scores the outputs and uploads them to `POST /v1/experiments` (see [ingest-api.md](ingest-api.md)). Your own runner can do the same with `runExperiment` from `@agentscope/evals`:
-
-```ts
-import { runExperiment } from "@agentscope/evals";
-const results = await runExperiment({
-  items: dataset.items,
-  scorers: [{ type: "contains", ignoreCase: true }],
-  task: async (input, _item, meta) => {
-    const { reply, traceId } = await myAgent(input);
-    meta.traceId = traceId; // links each result to its trace
-    return reply;
-  },
-});
-```
+It fetches `GET /v1/datasets/refunds`, runs the agent on each item (5 at a time, each run traced), scores the outputs and uploads them to `POST /v1/experiments` (see [ingest-api.md](ingest-api.md)). For a custom runner, `runExperiment` from `@agentscope/evals` does the same in code.
 
 ## 3. Scorers
 

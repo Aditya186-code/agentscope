@@ -3,6 +3,7 @@ import {
   createDbApiKeyResolver,
   getDatasetByName,
   KEY_REVOKED_CHANNEL,
+  latestExperiment,
   listDatasetItems,
 } from "@agentscope/db";
 import { createIngestQueue } from "@agentscope/queue";
@@ -32,6 +33,28 @@ const app = createApp({
   },
   enqueue: ingestQueue.enqueue,
   enqueueExperiment: ingestQueue.enqueueExperiment,
+  getBaseline: async (projectId, dataset, branch) => {
+    const d = await getDatasetByName(db, projectId, dataset);
+    if (!d) return null;
+    const e = await latestExperiment(db, projectId, { datasetId: d.id, branch });
+    if (!e) return null;
+    return {
+      id: e.id,
+      name: e.name,
+      branch: e.branch,
+      gitSha: e.gitSha,
+      results: e.results.map((r) => ({
+        itemId: r.itemId,
+        input: r.input,
+        expected: r.expected,
+        output: r.output,
+        error: r.error ?? undefined,
+        scores: r.scores,
+        costUsd: r.costUsd == null ? undefined : Number(r.costUsd),
+        latencyMs: r.latencyMs ?? undefined,
+      })),
+    };
+  },
   getDataset: async (projectId, name) => {
     const d = await getDatasetByName(db, projectId, name);
     if (!d) return null;

@@ -12,6 +12,8 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 - `schema/src/eval.ts` — `ScorerConfig`, `Score`, `ExperimentResult`, `ExperimentUpload`, `DatasetItemInput`.
 - `evals/src/` — pure: `scorers.ts` (`runScorer`, `scorerName`, judge prompt/parse), `json-schema.ts` (`validateJsonSchema`), `experiment.ts` (`runExperiment`, `summarize`, `compareExperiments`, `resultKey`).
 - `db/src/evals.ts` — datasets/items/experiments CRUD (`createDataset`, `listDatasets`, `addDatasetItems`, `getDatasetItem`, `toJsonl`, `saveExperiment`, `getExperiment`, `listExperiments`…), all take `projectId`.
+- `evals/src/ci.ts` — `parseFailOn`, `checkFailOn`, `markdownSummary`, `COMMENT_MARKER`.
+- `cli/` — `agentscope` bin (`bin/agentscope.mjs` → tsx → `src/main.ts`); logic in `src/run.ts` `runEval(opts, deps)` (injected fetch/import/fs, tested), `src/api.ts` ingest client. Action: `.github/actions/eval`; CI: `.github/workflows/ci.yml`.
 - `db/src/merge.ts` — `mergeEvents` (start+end → one row, cost via pricing), `truncatePayload` (256 KB → preview + `_truncated`).
 - `db/src/api-keys.ts` — `generateApiKey`, `hashApiKey`, `createApiKey`, `ApiKeyResolver`/`createDbApiKeyResolver` (cached), `KEY_REVOKED_CHANNEL`, `listApiKeys`, `revokeApiKey`, `findProjectBySlug`.
 - `db/src/provider-keys.ts` — `encryptSecret`/`decryptSecret` (AES-256-GCM), `encryptionKey`, `validateBaseUrl`, `set/get/list/deleteProviderKey`.

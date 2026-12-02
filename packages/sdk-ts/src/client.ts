@@ -77,11 +77,20 @@ interface Ctx {
   sampled: boolean;
 }
 
+const CONTEXT_KEY = Symbol.for("agentscope.context");
+const g = globalThis as Record<symbol, AsyncLocalStorage<Ctx> | undefined>;
+if (!g[CONTEXT_KEY]) g[CONTEXT_KEY] = new AsyncLocalStorage<Ctx>();
+const sharedContext = g[CONTEXT_KEY] as AsyncLocalStorage<Ctx>;
+
 let defaultScope: AgentScope | undefined;
 export const getDefaultScope = () => defaultScope;
 
 export class AgentScope {
-  private readonly als = new AsyncLocalStorage<Ctx>();
+  /**
+   * Shared by every AgentScope instance in the process, so a span opened by one
+   * instance (e.g. the eval CLI) is the parent of spans from another (the user's agent).
+   */
+  private readonly als = sharedContext;
   private readonly apiKey: string | undefined;
   private readonly endpoint: string;
   private readonly flushIntervalMs: number;

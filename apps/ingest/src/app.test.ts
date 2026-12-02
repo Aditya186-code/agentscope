@@ -13,6 +13,7 @@ const deps = (over: Partial<AppDeps> = {}): AppDeps => ({
   enqueue: fakeQueue().enqueue,
   enqueueExperiment: async () => {},
   getDataset: async () => null,
+  getBaseline: async () => null,
   resolveProjectId: async () => "p1",
   ...over,
 });
@@ -154,6 +155,22 @@ describe("experiments + datasets API", () => {
     ).toBe(401);
     const down = createApp(deps({ enqueueExperiment: () => Promise.reject(new Error("x")) }));
     expect((await post(down, upload)).status).toBe(503);
+  });
+
+  it("GET /v1/experiments/latest needs a dataset, 404s when there's no baseline", async () => {
+    const app = createApp(
+      deps({
+        getBaseline: async (_p, ds, branch) =>
+          ds === "refunds" && branch === "main"
+            ? { id: "e1", name: "main run", branch, gitSha: null, results: [] }
+            : null,
+      }),
+    );
+    const get = (q: string) =>
+      app.request(`/v1/experiments/latest${q}`, { headers: { authorization: "Bearer as_live_x" } });
+    expect((await get("")).status).toBe(400);
+    expect((await (await get("?dataset=refunds&branch=main")).json()).name).toBe("main run");
+    expect((await get("?dataset=refunds&branch=dev")).status).toBe(404);
   });
 
   it("GET /v1/datasets/:name returns items or 404", async () => {
