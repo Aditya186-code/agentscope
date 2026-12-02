@@ -14,6 +14,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { IssueKind } from "./issue-detect.ts";
 
 const tz = { withTimezone: true } as const;
 
@@ -165,10 +166,10 @@ export const alertRules = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    /** error_rate (0–1) · cost_usd · p95_ms · traces · score_drop (points, 0–1) */
+    /** error_rate (0–1) · cost_usd · p95_ms · traces · score_drop (points, 0–1) · new_issue (event) */
     metric: text("metric")
       .notNull()
-      .$type<"error_rate" | "cost_usd" | "p95_ms" | "traces" | "score_drop">(),
+      .$type<"error_rate" | "cost_usd" | "p95_ms" | "traces" | "score_drop" | "new_issue">(),
     threshold: numeric("threshold", { precision: 18, scale: 6 }).notNull(),
     windowMinutes: integer("window_minutes").notNull().default(15),
     /** Minimum traces in the window before error_rate / p95 rules can fire. */
@@ -203,6 +204,51 @@ export const alertEvents = pgTable(
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
   },
   (t) => [index("alert_events_rule_idx").on(t.ruleId, t.createdAt)],
+);
+
+/** Agent Issues: detections grouped by fingerprint (see issue-detect.ts). */
+export const issues = pgTable(
+  "issues",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    fingerprint: text("fingerprint").notNull(),
+    kind: text("kind").notNull().$type<IssueKind>(),
+    title: text("title").notNull(),
+    agent: text("agent").notNull(),
+    culprit: text("culprit"),
+    status: text("status").notNull().default("open").$type<"open" | "resolved" | "ignored">(),
+    /** Distinct traces seen. */
+    count: integer("count").notNull().default(0),
+    firstSeen: timestamp("first_seen", tz).notNull().defaultNow(),
+    lastSeen: timestamp("last_seen", tz).notNull().defaultNow(),
+    lastTraceId: text("last_trace_id"),
+    lastSpanId: text("last_span_id"),
+    resolvedAt: timestamp("resolved_at", tz),
+  },
+  (t) => [
+    uniqueIndex("issues_project_fingerprint_idx").on(t.projectId, t.fingerprint),
+    index("issues_project_last_seen_idx").on(t.projectId, t.lastSeen),
+  ],
+);
+
+/** Which traces an issue was seen in (one row per trace, so rescans don't double count). */
+export const issueTraces = pgTable(
+  "issue_traces",
+  {
+    issueId: uuid("issue_id")
+      .notNull()
+      .references(() => issues.id, { onDelete: "cascade" }),
+    traceId: text("trace_id").notNull(),
+    spanId: text("span_id").notNull(),
+    seenAt: timestamp("seen_at", tz).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.issueId, t.traceId] }),
+    index("issue_traces_seen_idx").on(t.issueId, t.seenAt),
+  ],
 );
 
 /**

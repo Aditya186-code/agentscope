@@ -26,6 +26,7 @@ import {
   recordAlert,
   revokeApiKey,
   setAlertRuleEnabled,
+  setIssueStatus,
   setProviderKey,
   updateDatasetItem,
 } from "@agentscope/db";
@@ -364,4 +365,15 @@ export async function testAlertRuleAction(id: string): Promise<ActionResult> {
   return delivered
     ? { ok: true }
     : { ok: false, error: "The webhook didn't accept it (check the URL)." };
+}
+
+export async function setIssueStatusAction(
+  ids: string[],
+  status: "open" | "resolved" | "ignored",
+): Promise<{ ok: boolean; changed: number }> {
+  const ctx = await context();
+  if (!["open", "resolved", "ignored"].includes(status)) return { ok: false, changed: 0 };
+  const changed = await setIssueStatus(db, ctx.project.projectId, ids.slice(0, 500), status);
+  revalidatePath("/issues");
+  return { ok: true, changed };
 }

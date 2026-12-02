@@ -86,3 +86,9 @@ Verified against code as of Week 4. One bullet per decision; add new ones at the
 - Containers run TS via tsx (no build step for packages); web uses Next `output: "standalone"`. Scripts use `--env-file-if-exists` so they work without `.env`.
 - Worker health is opt-in (`WORKER_HEALTH_PORT`) to keep local dev port-free.
 - No public deploy or posts were made by Claude: outward-facing, needs the owner's accounts.
+
+## Agent Issues (after week 8)
+
+- Detectors are deterministic (no LLM): cheap enough to run on every trace. Fingerprint = `kind|agent|key`; error messages normalized (ids/numbers stripped) so one bug = one issue.
+- Scan scheduling: Redis sorted set, score = last write + 30 s (re-adding pushes it back = debounce). Claim with ZREM (safe across replicas). Unfinished runs re-queued at start + 10 min for the stuck check.
+- `issue_traces` PK (issue, trace) makes rescans idempotent; count = distinct traces. Resolved + seen again → reopened, event "regressed". `new_issue` alert rules fire on new/regressed.

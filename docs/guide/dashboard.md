@@ -61,6 +61,23 @@ All filter state lives in the URL, so reload, the back button and shared links w
 
 Invalid values (unknown status, negative numbers, `range=1y`) are ignored, never an error. If nothing matches you get "No traces match these filters" with a Clear link.
 
+### Issues (`/issues`, `/issues/[id]`)
+
+Every run is checked about 30 s after its last span arrives, and runs that go wrong the same way are grouped into one issue (like Sentry groups errors). Detectors:
+
+| Issue                | When                                                                          | Grouped by                        |
+| -------------------- | ----------------------------------------------------------------------------- | --------------------------------- |
+| Error                | the run failed; blames the earliest failed step with no failed children       | agent + step + normalized message |
+| Swallowed tool error | a tool failed but the run finished OK                                         | agent + tool                      |
+| Tool loop            | the same tool with the same arguments 3+ times in one run                     | agent + tool                      |
+| Runaway run          | 25+ LLM calls in one run                                                      | agent                             |
+| Truncated response   | `stop_reason: max_tokens` (or `finish_reason: length`)                        | agent + step                      |
+| Unknown tool         | the model called a tool that wasn't in the request's `tools`                  | agent + tool                      |
+| Stuck run            | started 10+ minutes ago and never finished                                    | agent                             |
+| Expensive run        | one run cost ≥ `AGENTSCOPE_ISSUE_MAX_RUN_COST` (default $1; `0` turns it off) | agent                             |
+
+The list shows open / resolved / ignored issues with run counts and first/last seen (`j`/`k`, `Enter`). An issue page explains the detector, shows runs per day and links straight to the failing step of each run. **Resolve** an issue and it reopens as "regressed" if it happens again. The nav shows the open count, and a trace page shows the issues found in it. Add an alert with "An agent issue is new or regressed" to get each one in Slack.
+
 ### Trace detail (`/traces/[traceId]`)
 
 **Header:** trace name, error count (or "ok"), total duration, span count, total tokens, total cost, user, and the trace id.

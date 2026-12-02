@@ -4,12 +4,14 @@ import {
   createClickHouse,
   createDb,
   createSpanStore,
+  deliverAlert,
   getProviderKey,
   latestExperiment,
   listEnabledAlertRules,
   projects,
   purgeDeletedProjects,
   recordAlert,
+  recordDetection,
   saveExperiment,
   spanStoreKind,
   touchAlertRule,
@@ -29,6 +31,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { UnrecoverableError, Worker } from "bullmq";
 import { eq } from "drizzle-orm";
 import { checkAlerts, checkScoreDrop } from "./alerts.ts";
+import { issueAlertText, SCAN_DELAY_MS, scanDueTraces, traceIdsOf } from "./issues.ts";
 import { createBatcher } from "./process.ts";
 import { runReplayJob } from "./replay.ts";
 
@@ -39,7 +42,20 @@ if (!DATABASE_URL || !REDIS_URL) {
 
 const { db, client: sql } = createDb(DATABASE_URL, { max: 10 });
 const store = createSpanStore(db);
-const batcher = createBatcher(store);
+// Agent Issues: every written trace is (re)scheduled for a scan SCAN_DELAY_MS later, so a
+// run is scanned once it goes quiet. A Redis sorted set (score = due time) shared by replicas.
+const ISSUE_SCAN_KEY = "agentscope:issue-scan";
+const scanConn = workerConnection(REDIS_URL);
+const batcher = createBatcher(store, {
+  onWritten: (projectId, events) => {
+    const at = Date.now() + SCAN_DELAY_MS;
+    const ids = traceIdsOf(events);
+    if (ids.length)
+      scanConn
+        .zadd(ISSUE_SCAN_KEY, ...ids.flatMap((t) => [at, `${projectId}:${t}`]))
+        .catch((err) => console.warn("issue scan schedule failed", err.message));
+  },
+});
 
 // High concurrency is cheap here: jobs mostly wait in the batcher for a shared write.
 const worker = new Worker<IngestJob>(
@@ -171,6 +187,72 @@ setInterval(async () => {
   if (r.fired || r.resolved) console.log(`alerts: ${r.fired} fired, ${r.resolved} resolved`);
 }, 60_000).unref();
 
+const maxRunCost = Number(process.env.AGENTSCOPE_ISSUE_MAX_RUN_COST ?? 1);
+let scanning = false;
+setInterval(async () => {
+  if (scanning) return;
+  scanning = true;
+  try {
+    const r = await scanDueTraces({
+      due: async (limit) => {
+        const members = await scanConn.zrangebyscore(
+          ISSUE_SCAN_KEY,
+          "-inf",
+          Date.now(),
+          "LIMIT",
+          0,
+          limit,
+        );
+        const claimed: { projectId: string; traceId: string }[] = [];
+        for (const m of members) {
+          // ZREM returning 1 means this replica claimed it.
+          if (!(await scanConn.zrem(ISSUE_SCAN_KEY, m))) continue;
+          const i = m.indexOf(":");
+          claimed.push({ projectId: m.slice(0, i), traceId: m.slice(i + 1) });
+        }
+        return claimed;
+      },
+      load: (projectId, traceId) => store.getTrace(projectId, traceId),
+      record: (projectId, traceId, d) => recordDetection(db, projectId, traceId, d),
+      requeue: async (projectId, traceId, at) => {
+        await scanConn.zadd(ISSUE_SCAN_KEY, at, `${projectId}:${traceId}`);
+      },
+      notify: async (projectId, issue, event) => {
+        const rules = (await rulesFor(projectId)).filter((r) => r.metric === "new_issue");
+        if (rules.length === 0) return;
+        const text = issueAlertText({
+          issue,
+          event,
+          project: await projectName(projectId),
+          appUrl: APP_URL,
+        });
+        for (const rule of rules) {
+          const delivered = await deliverAlert(rule.channel, alertUrl(rule), {
+            text,
+            rule: rule.name,
+            metric: "new_issue",
+            value: issue.count,
+            kind: event,
+          });
+          await recordAlert(db, rule, {
+            kind: "fired",
+            value: issue.count,
+            message: text,
+            delivered,
+            now: new Date(),
+          });
+        }
+      },
+      detect: { maxCostUsd: Number.isFinite(maxRunCost) ? maxRunCost : 1 },
+    });
+    if (r.detected) console.log(`issues: ${r.detected} detections in ${r.scanned} traces`);
+  } catch (err) {
+    console.warn("issue scan failed", err);
+  } finally {
+    scanning = false;
+  }
+}, 5_000).unref();
+
 // One summary line per 10 s of activity, not one per job.
 let done = 0;
 let spans = 0;
@@ -232,6 +314,7 @@ const shutdown = async () => {
   health?.close();
   await Promise.all([worker.close(), replayWorker.close(), experimentWorker.close()]);
   lockConn.disconnect();
+  scanConn.disconnect();
   await batcher.flush();
   await sql.end();
   process.exit(0);

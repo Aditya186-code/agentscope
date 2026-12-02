@@ -73,12 +73,15 @@ export function TraceView({
   spans,
   initialSpanId,
   replayOf,
+  issues = [],
 }: {
   traceId: string;
   spans: ViewSpan[];
   initialSpanId: string | null;
   /** Set on replay traces: the trace this one replays. */
   replayOf?: string | null;
+  /** Agent Issues detected in this trace. */
+  issues?: { id: string; title: string; label: string }[];
 }) {
   const router = useRouter();
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -209,6 +212,16 @@ export function TraceView({
         <Stat k="tokens" v={fmtTokens(totals.tokens)} />
         <Stat k="cost" v={fmtCost(totals.cost)} />
         {root?.userId && <Stat k="user" v={root.userId} />}
+        {issues.map((i) => (
+          <Link
+            key={i.id}
+            href={`/issues/${i.id}`}
+            title={i.title}
+            className="text-[11px] px-2 py-0.5 rounded-full bg-error-soft text-error hover:underline max-w-[240px] truncate"
+          >
+            ⚑ {i.label}
+          </Link>
+        ))}
         {replayOf && (
           <Link
             href={`/compare?a=${encodeURIComponent(replayOf)}&b=${encodeURIComponent(traceId)}`}

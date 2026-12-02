@@ -1,6 +1,7 @@
 import {
   ALERT_METRICS,
   formatAlertValue,
+  isEventMetric,
   listAlertEvents,
   listAlertRules,
   listApiKeys,
@@ -100,13 +101,15 @@ export default async function SettingsPage() {
                 id: r.id,
                 name: r.name,
                 condition:
-                  r.metric === "score_drop"
-                    ? `${label} > ${th}`
-                    : `${label} > ${th} over ${r.windowMinutes} min`,
+                  r.metric === "new_issue"
+                    ? label
+                    : r.metric === "score_drop"
+                      ? `${label} > ${th}`
+                      : `${label} > ${th} over ${r.windowMinutes} min`,
                 channel: r.channel,
                 urlHint: r.urlHint,
                 enabled: r.enabled,
-                state: r.state,
+                state: isEventMetric(r.metric) ? "ok" : r.state,
                 lastValue:
                   r.lastValue === null ? null : formatAlertValue(r.metric, Number(r.lastValue)),
               };

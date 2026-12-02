@@ -33,6 +33,13 @@ const METRICS = {
     def: 5,
     window: false,
   },
+  new_issue: {
+    label: "An agent issue is new or regressed",
+    unit: "",
+    scale: 1,
+    def: 0,
+    window: false,
+  },
 } as const;
 type Metric = keyof typeof METRICS;
 
@@ -50,7 +57,8 @@ export function AlertsPanel({ rules }: { rules: AlertRuleView[] }) {
   const save = () =>
     start(async () => {
       const res = await createAlertRuleAction({
-        name: `${m.label.replace(/ (above|by more than)$/, "")}`,
+        name:
+          metric === "new_issue" ? "Agent issues" : m.label.replace(/ (above|by more than)$/, ""),
         metric,
         threshold: Number(threshold) * m.scale,
         windowMinutes: Number(windowMin) || 15,
@@ -149,16 +157,18 @@ export function AlertsPanel({ rules }: { rules: AlertRuleView[] }) {
                 ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1" htmlFor="alert-threshold">
-              <span className="text-[12px] text-muted">Threshold ({m.unit})</span>
-              <input
-                id="alert-threshold"
-                inputMode="decimal"
-                value={threshold}
-                onChange={(e) => setThreshold(e.target.value.replace(/[^\d.]/g, ""))}
-                className={`${fieldCls} h-8 w-28 font-mono`}
-              />
-            </label>
+            {metric !== "new_issue" && (
+              <label className="flex flex-col gap-1" htmlFor="alert-threshold">
+                <span className="text-[12px] text-muted">Threshold ({m.unit})</span>
+                <input
+                  id="alert-threshold"
+                  inputMode="decimal"
+                  value={threshold}
+                  onChange={(e) => setThreshold(e.target.value.replace(/[^\d.]/g, ""))}
+                  className={`${fieldCls} h-8 w-28 font-mono`}
+                />
+              </label>
+            )}
             {m.window && (
               <label className="flex flex-col gap-1" htmlFor="alert-window">
                 <span className="text-[12px] text-muted">Over the last (min)</span>
