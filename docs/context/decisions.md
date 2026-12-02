@@ -79,3 +79,10 @@ Verified against code as of Week 4. One bullet per decision; add new ones at the
 - MCP tool `isError` results mark the span failed but are returned normally (MCP reports tool errors in-band, not by throwing).
 - Python SDK is stdlib-only (urllib + a daemon thread), mirrors the TS SDK's never-raise rules.
 - Alerts: metric rules checked every 60 s by one worker (Redis lock `agentscope:alerts-lock`); rules sharing project+window share one query. Score drop is checked when an experiment is saved (vs previous on the same dataset). Webhook URLs encrypted like provider keys; `redirect: "manual"`, 5 s timeout.
+
+## Launch (Week 8)
+
+- Docs are the repo's Markdown rendered at build time (`force-static`, `marked` server-only): one source of truth, zero client JS. Add a page in `lib/docs.ts` `DOC_PAGES`.
+- Containers run TS via tsx (no build step for packages); web uses Next `output: "standalone"`. Scripts use `--env-file-if-exists` so they work without `.env`.
+- Worker health is opt-in (`WORKER_HEALTH_PORT`) to keep local dev port-free.
+- No public deploy or posts were made by Claude: outward-facing, needs the owner's accounts.

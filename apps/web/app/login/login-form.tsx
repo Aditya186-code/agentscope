@@ -6,9 +6,17 @@ import { authClient } from "@/lib/auth-client";
 
 type Mode = "sign-in" | "sign-up";
 
-export function LoginForm({ github = false }: { github?: boolean }) {
+export function LoginForm({
+  github = false,
+  signup = true,
+  initialMode = "sign-in",
+}: {
+  github?: boolean;
+  signup?: boolean;
+  initialMode?: Mode;
+}) {
   const router = useRouter();
-  const [mode, setMode] = useState<Mode>("sign-in");
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -125,19 +133,21 @@ export function LoginForm({ github = false }: { github?: boolean }) {
       >
         {busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create account"}
       </button>
-      <p className="text-muted text-[12px] text-center">
-        {mode === "sign-in" ? "New here? " : "Already have an account? "}
-        <button
-          type="button"
-          className="text-accent hover:underline"
-          onClick={() => {
-            setMode(mode === "sign-in" ? "sign-up" : "sign-in");
-            setError(null);
-          }}
-        >
-          {mode === "sign-in" ? "Create an account" : "Sign in"}
-        </button>
-      </p>
+      {signup && (
+        <p className="text-muted text-[12px] text-center">
+          {mode === "sign-in" ? "New here? " : "Already have an account? "}
+          <button
+            type="button"
+            className="text-accent hover:underline"
+            onClick={() => {
+              setMode(mode === "sign-in" ? "sign-up" : "sign-in");
+              setError(null);
+            }}
+          >
+            {mode === "sign-in" ? "Create an account" : "Sign in"}
+          </button>
+        </p>
+      )}
     </form>
   );
 }

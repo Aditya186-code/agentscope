@@ -16,6 +16,7 @@ const config: NextConfig = {
     "@agentscope/evals",
   ],
   poweredByHeader: false,
+  output: "standalone",
 };
 
 export default config;

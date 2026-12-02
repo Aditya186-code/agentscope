@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import {
   alertUrl,
   createClickHouse,
@@ -205,7 +206,30 @@ console.log(
   `worker consuming "${INGEST_QUEUE}" → ${spanStoreKind()} (concurrency ${WORKER_CONCURRENCY})`,
 );
 
+// Optional liveness/readiness probe for platforms that need one (Fly, Kubernetes):
+// 200 when Redis and Postgres answer and the ingest worker is running.
+const healthPort = Number(process.env.WORKER_HEALTH_PORT ?? 0);
+const health = healthPort
+  ? createServer(async (req, res) => {
+      if (req.url !== "/health") return void res.writeHead(404).end();
+      const [redisUp, pgUp] = await Promise.all([
+        lockConn.ping().then(
+          () => true,
+          () => false,
+        ),
+        sql`select 1`.then(
+          () => true,
+          () => false,
+        ),
+      ]);
+      const ok = redisUp && pgUp && worker.isRunning();
+      res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
+      res.end(JSON.stringify({ status: ok ? "ok" : "degraded", redis: redisUp, postgres: pgUp }));
+    }).listen(healthPort, () => console.log(`worker health on :${healthPort}/health`))
+  : null;
+
 const shutdown = async () => {
+  health?.close();
   await Promise.all([worker.close(), replayWorker.close(), experimentWorker.close()]);
   lockConn.disconnect();
   await batcher.flush();

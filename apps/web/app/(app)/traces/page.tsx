@@ -1,10 +1,15 @@
+import { listApiKeys } from "@agentscope/db";
+import nextDynamic from "next/dynamic";
 import Link from "next/link";
 import { activeFilterCount, parseFilters, tracesHref } from "@/lib/filters";
 import { fmtAgo, fmtCost, fmtDuration, fmtTokens, previewInput } from "@/lib/format";
-import { store } from "@/lib/server";
+import { db, store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { FilterBar } from "./filter-bar";
 import { ListKeys } from "./list-keys";
+
+// Only new projects see it, so it stays out of the list page's first-load JS.
+const FirstTrace = nextDynamic(() => import("./first-trace").then((m) => m.FirstTrace));
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +45,9 @@ export default async function TracesPage({
         )}
         <span className="ml-auto text-faint text-xs">Updates every 5 s</span>
       </div>
-      <FilterBar filters={filters.url} facets={facets} />
+      {(traces.length > 0 || filtered || cursor) && (
+        <FilterBar filters={filters.url} facets={facets} />
+      )}
 
       {traces.length === 0 ? (
         filtered ? (
@@ -53,7 +60,7 @@ export default async function TracesPage({
             </div>
           </div>
         ) : (
-          <EmptyState />
+          <EmptyState projectId={project.projectId} />
         )
       ) : (
         <div className="flex-1 overflow-auto">
@@ -139,25 +146,12 @@ export default async function TracesPage({
   );
 }
 
-function EmptyState() {
+async function EmptyState({ projectId }: { projectId: string }) {
+  const keys = await listApiKeys(db, projectId);
   return (
-    <div className="flex-1 grid place-items-center p-8">
-      <div className="max-w-md flex flex-col gap-3">
-        <h2 className="text-[15px] font-semibold">No traces in this project yet</h2>
-        <ol className="text-muted flex flex-col gap-1.5 list-decimal pl-5">
-          <li>
-            <Link href="/settings" className="text-accent hover:underline">
-              Create an API key
-            </Link>{" "}
-            in Settings.
-          </li>
-          <li>
-            Add it to your agent as AGENTSCOPE_API_KEY and wrap your Claude client (Settings shows
-            the code).
-          </li>
-          <li>Run your agent. Traces appear here within a few seconds.</li>
-        </ol>
-      </div>
-    </div>
+    <FirstTrace
+      endpoint={process.env.AGENTSCOPE_PUBLIC_INGEST_URL ?? "http://localhost:4000"}
+      hasKeys={keys.some((k) => !k.revokedAt)}
+    />
   );
 }

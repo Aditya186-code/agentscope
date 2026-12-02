@@ -34,11 +34,14 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 - `web/lib/` — `server.ts` (`db`, `store`, `redis()`, `replayQueue()`; server-only), `session.ts` (`requireContext`, `getContext`, `PROJECT_COOKIE`), `auth.ts` (Better Auth server), `auth-client.ts` (25-line fetch client; use instead of `better-auth/react`), `filters.ts` (URL ⇄ `TraceFilters`, `tracesHref`), `overview.ts`, `format.ts` (fmtDuration/Cost/Tokens/Ago, previewInput), `eval-format.ts` (client-safe score formatting, parseLoose), `evals.ts` (server: `parseJsonl`).
 - `web/app/(app)/` — authed pages: `layout.tsx` (header, nav, switcher, palette host), `overview/` (+ `time-chart.tsx`), `traces/page.tsx` (list + `filter-bar.tsx`, `list-keys.tsx` j/k), `traces/[traceId]/` (`trace-view.tsx` tree/waterfall/inspector, `replay-dialog.tsx`), `compare/` (replay vs original; logic in `lib/compare.ts`), `datasets/` (list, `[id]` detail + `dataset-tools.tsx`, `item-dialog.tsx`), `experiments/` (list `experiment-table.tsx`, `[id]`, `compare/`, shared `parts.tsx`), `dialog.tsx` (modal shell + button classes), `settings/` (`keys-panel.tsx`, `provider-key-panel.tsx`, `alerts-panel.tsx`), `palette/` (`commands.ts` ranking, lazy `palette.tsx`), `actions.ts` (ALL server actions).
 - `web/app/api/` — `auth/[...all]` (Better Auth), `traces/[traceId]/spans/[spanId]` (lazy span payload, `getContext()`→401).
-- `web/app/login/` — sign in / sign up form. `web/AGENTS.md`: Next 16 differs from training data; read `node_modules/next/dist/docs/` before Next APIs.
+- `web/app/page.tsx` — landing (signed-out; signed-in → /traces). `web/app/docs/` — static docs site; pages + link rewriting in `web/lib/docs.ts` (`DOC_PAGES`: add a guide there).
+- `web/app/(app)/snippet.tsx` — shared setup snippet (TS/Python/OTel tabs, `CopyField`); `traces/first-trace.tsx` — empty-project onboarding (lazy).
+- `web/app/login/` — sign in / sign up form (`?mode=signup`; hidden when `AGENTSCOPE_DISABLE_SIGNUP=true`). `web/AGENTS.md`: Next 16 differs from training data; read `node_modules/next/dist/docs/` before Next APIs.
 
 ## Other
 
 - `e2e/tests/*.spec.ts` + `helpers.ts` (`signUp`, `createKey`, `sendTrace`, `waitForTrace`, `row`); `teardown.ts` deletes e2e-* users.
+- Deploy: `Dockerfile` (targets ingest/worker/web/migrate), `docker-compose.prod.yml`, `deploy/fly/`. Launch drafts: `docs/launch/`.
 - `bench/ingest.ts`, `bench/read.ts` — load/read benchmarks. `examples/support-agent/` — traced Claude agent (mock unless `ANTHROPIC_API_KEY`).
 - Docs: `docs/guide/*` (user-facing: architecture, sdk, ingest-api, dashboard, testing), `docs/log/*` (per-week logs), `ROADMAP.md` (tasks), `docs/PLAN.md` (digest: `docs/context/PLAN-summary.md`), gotchas: `docs/context/decisions.md`.
 

@@ -2,7 +2,7 @@
 
 AgentScope is observability for AI agents: a "Sentry for agents". A small TypeScript SDK records every step of an agent run (the agent itself, each LLM call, each tool call, token usage and dollar cost) and sends it in the background to an ingest API. A Next.js dashboard shows each run as a tree and a timeline, so you can see why a run failed, looped or cost too much. It also replays any LLM step with edits, runs evals on datasets, gates pull requests in CI and sends alerts (see [ROADMAP.md](ROADMAP.md)).
 
-**Status:** weeks 1–7 are done; week 8 (launch) is in progress.
+**Status:** weeks 1–8 are done: it's deploy-ready (Docker / Fly, see [deploy guide](docs/guide/deploy.md)), with a landing page, docs at `/docs` and first-run onboarding.
 
 ## What works today
 
@@ -111,8 +111,10 @@ Full reference: [docs/guide/sdk.md](docs/guide/sdk.md).
 
 ## Documentation
 
+- [Quickstart](docs/guide/quickstart.md): first trace in 5 minutes (also served at `/docs` by the dashboard)
 - [Architecture](docs/guide/architecture.md): data flow, why each piece exists, performance budgets
-- [SDK reference](docs/guide/sdk.md)
+- [SDK reference](docs/guide/sdk.md) · [Python SDK](sdk-python/README.md)
+- [Evals](docs/guide/evals.md) · [CLI & CI](docs/guide/ci.md) · [Deploy](docs/guide/deploy.md)
 - [Ingest API](docs/guide/ingest-api.md)
 - [Dashboard](docs/guide/dashboard.md): pages and keyboard shortcuts
 - [Testing](docs/guide/testing.md): unit tests, browser tests, load test

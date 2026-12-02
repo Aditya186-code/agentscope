@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { githubEnabled } from "@/lib/auth";
+import { githubEnabled, signupEnabled } from "@/lib/auth";
 import { getSession } from "@/lib/session";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in · AgentScope" };
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string }>;
+}) {
   if (await getSession()) redirect("/traces");
   return (
     <div className="flex-1 grid place-items-center px-4 py-12">
@@ -18,7 +22,13 @@ export default async function LoginPage() {
           </span>
           <p className="text-muted">See every step your AI agents take.</p>
         </div>
-        <LoginForm github={githubEnabled} />
+        <LoginForm
+          github={githubEnabled}
+          signup={signupEnabled}
+          initialMode={
+            signupEnabled && (await searchParams).mode === "signup" ? "sign-up" : "sign-in"
+          }
+        />
       </div>
     </div>
   );

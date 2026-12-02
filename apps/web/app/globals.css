@@ -93,3 +93,100 @@ kbd {
   border-radius: 4px;
   color: var(--muted);
 }
+
+/* Rendered Markdown (docs site). */
+.doc {
+  line-height: 1.65;
+  font-size: 14px;
+}
+.doc > * + * {
+  margin-top: 0.9em;
+}
+.doc h2 {
+  font-size: 19px;
+  font-weight: 600;
+  margin-top: 2em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 4rem;
+}
+.doc h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-top: 1.6em;
+  scroll-margin-top: 4rem;
+}
+.doc h4 {
+  font-weight: 600;
+  margin-top: 1.4em;
+}
+.doc h2 a,
+.doc h3 a,
+.doc h4 a {
+  color: inherit;
+}
+.doc a {
+  color: var(--accent);
+}
+.doc a:hover {
+  text-decoration: underline;
+}
+.doc ul,
+.doc ol {
+  padding-left: 1.4em;
+}
+.doc ul {
+  list-style: disc;
+}
+.doc ol {
+  list-style: decimal;
+}
+.doc li + li {
+  margin-top: 0.3em;
+}
+.doc code {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 0.88em;
+  background: var(--raised);
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+.doc pre {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.doc pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+.doc table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.doc th,
+.doc td {
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.doc th {
+  background: var(--raised);
+  font-weight: 600;
+}
+.doc blockquote {
+  border-left: 3px solid var(--line);
+  padding-left: 1em;
+  color: var(--muted);
+}
+.doc hr {
+  border-color: var(--line);
+}

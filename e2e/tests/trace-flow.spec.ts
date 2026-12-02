@@ -49,7 +49,7 @@ test("projects are isolated and the ⌘K palette switches between them", async (
   await page.getByRole("button", { name: "+ New project" }).click();
   await page.fill("#new-project", "Second");
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page.getByText("No traces in this project yet")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Send your first trace" })).toBeVisible();
 
   await page.keyboard.press("Control+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });

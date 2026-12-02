@@ -2,7 +2,7 @@
 
 Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
 
-**Current focus:** Week 8 — launch (deploy configs, docs site, landing, onboarding). Day logs: `docs/log/`
+**Current focus:** after Week 8: research-backed features (`docs/research/post-week-8-roadmap.md`). Day logs: `docs/log/`
 
 ---
 
@@ -76,10 +76,10 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 
 ## Week 8 — Launch
 
-- [ ] Deploy (web on Vercel or Fly; ingest+worker on Fly/Railway; managed Postgres/ClickHouse/Redis)
-- [ ] Docs site (quickstart in < 5 min), landing page
-- [ ] Onboarding: empty states, "copy this snippet" with real key
-- [ ] Demo video, launch post (HN / X / Reddit)
+- [x] Deploy-ready: Dockerfile (ingest/worker/web/migrate), `docker-compose.prod.yml`, Fly configs, worker health, sign-up switch, [deploy guide](docs/guide/deploy.md). **Going live needs your accounts:** run the guide's steps.
+- [x] Docs site (`/docs`, static from `docs/guide`), quickstart, landing page at `/`
+- [x] Onboarding: empty project → create key in place → TS/Python/OTel snippet with the real key → waits for the first trace
+- [x] Demo video script + HN / X / Reddit drafts in `docs/launch/` (not posted; record + post yourself)
 - **Demo:** a stranger gets a trace in under 5 minutes
 
 ## Later (month 3+)
