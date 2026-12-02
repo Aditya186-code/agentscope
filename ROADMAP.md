@@ -82,6 +82,10 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - [x] Demo video script + HN / X / Reddit drafts in `docs/launch/` (not posted; record + post yourself)
 - **Demo:** a stranger gets a trace in under 5 minutes
 
+## After week 8 (research-backed, `docs/research/post-week-8-roadmap.md`)
+
+- [x] Agent Issues: loop / swallowed tool error / runaway / truncated / unknown tool / stuck / expensive / error detectors, grouped like Sentry issues; resolve → regressed; new-issue alerts
+
 ## Later (month 3+)
 
 - Live replay via user-hosted tool endpoint

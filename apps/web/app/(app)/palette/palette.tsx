@@ -40,6 +40,13 @@ export function Palette({
         run: go("/traces"),
       },
       {
+        id: "go-issues",
+        group: "Go to",
+        title: "Issues",
+        keywords: "problems loops failures errors detected",
+        run: go("/issues"),
+      },
+      {
         id: "go-overview",
         group: "Go to",
         title: "Overview",

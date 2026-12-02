@@ -13,7 +13,11 @@ export const ALERT_METRICS: Record<AlertMetric, { label: string; unit: string }>
   p95_ms: { label: "p95 duration", unit: "ms" },
   traces: { label: "Trace volume", unit: "traces" },
   score_drop: { label: "Eval score drop", unit: "pts" },
+  new_issue: { label: "New or regressed agent issue", unit: "" },
 };
+
+/** Rules that fire on an event (experiment saved, issue detected), not on a window. */
+export const isEventMetric = (m: AlertMetric) => m === "score_drop" || m === "new_issue";
 
 export interface NewAlertRule {
   name: string;
@@ -137,7 +141,8 @@ export function alertMetricValue(
     case "traces":
       return t.traces;
     case "score_drop":
-      return null; // evaluated when an experiment is saved
+    case "new_issue":
+      return null; // event rules: evaluated when an experiment is saved / an issue is found
   }
 }
 
@@ -169,6 +174,7 @@ export function formatAlertValue(metric: AlertMetric, v: number | null): string 
     case "p95_ms":
       return v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(1)} s`;
     case "traces":
+    case "new_issue":
       return String(Math.round(v));
   }
 }

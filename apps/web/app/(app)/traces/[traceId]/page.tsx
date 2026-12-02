@@ -1,5 +1,6 @@
+import { ISSUE_KINDS, issuesForTrace } from "@agentscope/db";
 import { notFound } from "next/navigation";
-import { store } from "@/lib/server";
+import { db, store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { TraceView, type ViewSpan } from "./trace-view";
 
@@ -14,7 +15,10 @@ export default async function TracePage({
 }) {
   const [{ traceId }, { span }] = await Promise.all([params, searchParams]);
   const { project } = await requireContext();
-  const rows = await store.getTraceSpans(project.projectId, traceId);
+  const [rows, issues] = await Promise.all([
+    store.getTraceSpans(project.projectId, traceId),
+    issuesForTrace(db, project.projectId, traceId),
+  ]);
   if (rows.length === 0) notFound();
 
   // Plain, serialisable objects for the client component.
@@ -40,6 +44,12 @@ export default async function TracePage({
 
   const replayOf = rows.find((s) => s.parentId === null)?.attributes?.replayOf ?? null;
   return (
-    <TraceView traceId={traceId} spans={spans} initialSpanId={span ?? null} replayOf={replayOf} />
+    <TraceView
+      traceId={traceId}
+      spans={spans}
+      initialSpanId={span ?? null}
+      replayOf={replayOf}
+      issues={issues.map((i) => ({ id: i.id, title: i.title, label: ISSUE_KINDS[i.kind].label }))}
+    />
   );
 }

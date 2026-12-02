@@ -1,4 +1,6 @@
+import { countOpenIssues } from "@agentscope/db";
 import Link from "next/link";
+import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { Nav } from "./nav";
 import { PaletteButton, PaletteHost } from "./palette/palette-host";
@@ -7,6 +9,7 @@ import { UserMenu } from "./user-menu";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, project, projects } = await requireContext();
+  const openIssues = await countOpenIssues(db, project.projectId).catch(() => 0);
   const slim = (p: typeof project) => ({
     projectId: p.projectId,
     projectName: p.projectName,
@@ -24,7 +27,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </Link>
         <span className="text-faint">/</span>
         <ProjectSwitcher current={slim(project)} projects={projects.map(slim)} />
-        <Nav />
+        <Nav openIssues={openIssues} />
         <span className="ml-auto" />
         <PaletteButton />
         <UserMenu name={user.name} email={user.email} />

@@ -4,6 +4,7 @@ import {
   alertMetricValue,
   decideAlert,
   deliverAlert,
+  isEventMetric,
   type OverviewPoint,
 } from "@agentscope/db";
 
@@ -35,7 +36,7 @@ export interface AlertDeps {
  */
 export async function checkAlerts(d: AlertDeps): Promise<{ fired: number; resolved: number }> {
   const now = d.now?.() ?? new Date();
-  const rules = (await d.rules()).filter((r) => r.metric !== "score_drop");
+  const rules = (await d.rules()).filter((r) => !isEventMetric(r.metric));
   const cache = new Map<string, Promise<OverviewPoint>>();
   let fired = 0;
   let resolved = 0;

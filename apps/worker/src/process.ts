@@ -1,5 +1,6 @@
 import type { SpanStore } from "@agentscope/db";
 import type { IngestJob } from "@agentscope/queue";
+import type { IngestEvent } from "@agentscope/schema";
 
 export interface ProcessResult {
   spans: number;
@@ -13,6 +14,8 @@ export interface BatcherOptions {
   /** …or this long after the first buffered job. */
   maxWaitMs?: number;
   now?: () => number;
+  /** Called after a successful write (e.g. to schedule issue detection). Must not throw. */
+  onWritten?: (projectId: string, events: IngestEvent[]) => void;
 }
 
 interface Pending {
@@ -50,10 +53,11 @@ export function createBatcher(store: Pick<SpanStore, "writeEvents">, opts: Batch
     await Promise.all(
       [...byProject].map(async ([projectId, list]) => {
         try {
-          const spans = await store.writeEvents(
-            projectId,
-            list.flatMap((p) => p.job.events),
-          );
+          const written = list.flatMap((p) => p.job.events);
+          const spans = await store.writeEvents(projectId, written);
+          try {
+            opts.onWritten?.(projectId, written);
+          } catch {}
           const t = now();
           // Spans written are shared by the jobs in this write; attribute by event share.
           const events = list.reduce((n, p) => n + p.job.events.length, 0) || 1;

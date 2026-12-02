@@ -6,12 +6,13 @@ import { usePathname } from "next/navigation";
 const LINKS = [
   { href: "/overview", label: "Overview" },
   { href: "/traces", label: "Traces" },
+  { href: "/issues", label: "Issues" },
   { href: "/datasets", label: "Datasets" },
   { href: "/experiments", label: "Experiments" },
   { href: "/settings", label: "Settings" },
 ];
 
-export function Nav() {
+export function Nav({ openIssues = 0 }: { openIssues?: number }) {
   const path = usePathname();
   return (
     <nav className="ml-3 flex gap-1">
@@ -25,6 +26,11 @@ export function Nav() {
             aria-current={active ? "page" : undefined}
           >
             {l.label}
+            {l.href === "/issues" && openIssues > 0 && (
+              <span className="ml-1.5 px-1.5 rounded-full bg-error-soft text-error text-[11px] font-medium tabular">
+                {openIssues > 99 ? "99+" : openIssues}
+              </span>
+            )}
           </Link>
         );
       })}
