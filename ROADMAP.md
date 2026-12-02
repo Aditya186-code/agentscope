@@ -2,7 +2,7 @@
 
 Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
 
-**Current focus:** Week 3 — queue + ClickHouse. Day logs: `docs/log/`
+**Current focus:** Week 4 — replay & diff. Day logs: `docs/log/`
 
 ---
 
@@ -39,7 +39,8 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - [x] ClickHouse `spans` table + `traces` materialized view; `ClickHouseSpanStore` (same test suite as Postgres)
 - [x] Filters & search: status, model, tag, cost/latency range, full-text on name (both stores)
 - [x] Load test script (`pnpm bench:ingest`): p99 7–11 ms at 2k spans/s; 55k spans/s accepted; 24k spans/s stored
-- [ ] Project overview page: volume, error rate, p50/p95 latency, cost over time
+- [x] Project overview page: volume, error rate, p50/p95 latency, cost over time (every number links to its traces)
+- [x] Read benchmark (`pnpm bench:read`): every dashboard query < 70 ms on 1M spans
 - **Demo:** load test runs while dashboard stays fast; charts update
 
 ## Week 4 — Replay & diff

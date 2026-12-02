@@ -26,7 +26,8 @@
     "example": "pnpm --filter @agentscope/example-support-agent start",
     "e2e": "pnpm --filter @agentscope/e2e e2e",
     "bench:ingest": "pnpm --filter @agentscope/bench ingest",
-    "db:backfill-clickhouse": "pnpm --filter @agentscope/db db:backfill-clickhouse"
+    "db:backfill-clickhouse": "pnpm --filter @agentscope/db db:backfill-clickhouse",
+    "bench:read": "pnpm --filter @agentscope/bench read"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

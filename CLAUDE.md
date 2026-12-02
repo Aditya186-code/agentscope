@@ -19,7 +19,7 @@ pnpm workspaces + Turborepo · TypeScript everywhere · Next.js 16 + Tailwind 4 
 
 ## Speed & UI (non-negotiable)
 
-Follow the budgets and UI rules in `docs/PLAN.md` §10. Ingest p99 < 20 ms, SDK never on the hot path, initial JS < 150 KB/page, virtualize long lists, uPlot for charts, keyboard-first UI. Check a dependency's size before adding it. Prefer the simplest solution that meets the budget; don't over-engineer.
+Follow the budgets and UI rules in `docs/PLAN.md` §10. Ingest p99 < 20 ms, SDK never on the hot path, initial JS < 150 KB/page, virtualize long lists, keyboard-first UI. Charts: the dependency-free `TimeChart` (`app/(app)/overview/time-chart.tsx`); reach for uPlot only if a chart needs zoom/huge series. Check a dependency's size before adding it. Prefer the simplest solution that meets the budget; don't over-engineer.
 
 Pages ship 133–141 KB gz today (React + Next runtime is ~125 KB of that), so there's little headroom: anything that isn't needed for first paint loads via `next/dynamic` (like the `⌘K` palette). Don't import `better-auth/react` in the browser; use `lib/auth-client.ts`. When measuring, skip the `noModule` polyfill chunk, because modern browsers never download it.
 
@@ -31,6 +31,7 @@ Pages ship 133–141 KB gz today (React + Next runtime is ~125 KB of that), so t
 - `pnpm db:studio` — browse the database
 - `pnpm db:backfill-clickhouse` — one-time copy of spans recorded in Postgres into ClickHouse
 - `pnpm bench:ingest` — ingest load test (needs `pnpm dev`; uses and deletes a throwaway org)
+- `pnpm bench:read` — dashboard queries on 1M spans (budget < 200 ms each)
 - `pnpm db:create-key [projectSlug] [name]` — create an ingest API key (printed once)
 - `pnpm dev` — ingest API on :4000 + worker + dashboard on http://localhost:3000
 - `pnpm example` — run the traced Claude support agent (mock Claude unless `ANTHROPIC_API_KEY` is set)

@@ -2,14 +2,15 @@
 
 AgentScope is observability for AI agents: a "Sentry for agents". A small TypeScript SDK records every step of an agent run (the agent itself, each LLM call, each tool call, token usage and dollar cost) and sends it in the background to an ingest API. A Next.js dashboard shows each run as a tree and a timeline, so you can see why a run failed, looped or cost too much. Replay, datasets, evals and CI checks are planned for later weeks (see [ROADMAP.md](ROADMAP.md)).
 
-**Status:** weeks 1–2 are done. Week 3: the ingest → BullMQ → worker path and ClickHouse span storage are done; the project overview page is in progress.
+**Status:** weeks 1–2 are done. Week 3 (queue, worker, ClickHouse, overview page) is done; week 4 (replay & diff) is in progress.
 
 ## What works today
 
 - **TypeScript SDK** (`@agentscope/sdk`): `trace()` / `span()` with automatic parent/child linking, background batching, `wrapAnthropic()` for Claude calls, redaction, per-trace sampling, error type + stack frames. Never throws into your code.
 - **Ingest API** (Hono): `POST /v1/ingest` with hashed API keys, validation, enqueue to Redis (BullMQ), `202 Accepted`. Idempotent by span id.
-- **Worker** (BullMQ): micro-batches queued events into large writes to Postgres, computes cost per LLM span.
-- **Dashboard**: email/password login (GitHub optional), traces list with filters kept in the URL, trace detail with span tree, waterfall and inspector, API key management, project switcher, `⌘K` palette, keyboard navigation.
+- **Worker** (BullMQ): micro-batches queued events into large writes, computes cost per LLM span.
+- **Storage**: spans in ClickHouse (or Postgres with `SPAN_STORE=postgres`); every dashboard query < 70 ms on 1M spans.
+- **Dashboard**: email/password login (GitHub optional), project overview (traces, error rate, p50/p95, cost, tokens over time), traces list with filters kept in the URL, trace detail with span tree, waterfall and inspector, API key management, project switcher, `⌘K` palette, keyboard navigation.
 - **Pricing table** for current Claude models; unknown models get no cost instead of a guess.
 
 ## Quickstart (about 5 minutes)

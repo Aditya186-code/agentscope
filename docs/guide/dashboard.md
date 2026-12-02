@@ -15,6 +15,13 @@ On sign-up you get a workspace:
 
 Sessions are cached in a cookie for 5 minutes, so most page loads don't query the sessions table.
 
+### Overview (`/overview`)
+
+Health of the selected project for a time range (`1h`, `24h`, `7d`, `30d`; `?range=` in the URL; refreshes every 10 s).
+
+- **Tiles:** traces, error rate, p50 and p95 duration, cost, tokens. Each tile links to the traces behind it: error rate opens `/traces?status=error`, p95 opens the slowest 5%.
+- **Charts:** traces (OK and failed, stacked), duration (p95 solid, p50 dashed), cost, tokens. Hover a chart, or focus it with `Tab` and use `←`/`→`, to read one bucket's values.
+
 ### Header
 
 Present on every signed-in page:
@@ -117,5 +124,4 @@ Shortcuts on the list and trace pages are ignored while you're typing in a text 
 
 ## Planned
 
-- Project overview page (volume, error rate, p50/p95 latency, cost over time): week 3.
 - Replay from a step and run diff: week 4. Datasets and experiments: week 5.

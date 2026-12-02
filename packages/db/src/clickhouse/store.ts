@@ -209,46 +209,95 @@ export class ClickHouseSpanStore implements SpanStore {
       : null;
   }
 
+  /**
+   * Two phases, so a page costs ~the same at 1M spans as at 1k:
+   * 1. Find the page's trace ids. Filters on root-span fields (name, user, tag,
+   *    time, search) run as WHERE on root rows only, which skips every child
+   *    row; filters on whole-trace values (status, model, cost, duration) add
+   *    just the aggregates they need.
+   * 2. Load the full summary for those ≤ 50 traces.
+   */
   async listTraces(projectId: string, opts: ListTracesOptions = {}): Promise<TraceListPage> {
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
     const cursor = decodeCursor(opts.cursor);
     const f = opts.filters ?? {};
-    const having = ["start_time IS NOT NULL", "root_span_id IS NOT NULL"];
     const params: Record<string, unknown> = { projectId, limit: limit + 1 };
-    if (f.q?.trim()) {
-      params.q = f.q.trim();
-      having.push(
-        "(positionCaseInsensitiveUTF8(ifNull(name, ''), {q:String}) > 0 OR positionCaseInsensitiveUTF8(ifNull(input_preview, ''), {q:String}) > 0)",
-      );
-    }
-    /** Adds one HAVING condition with its bound parameter. */
-    const where = (cond: string, key: string, value: unknown) => {
-      params[key] = value;
-      having.push(cond);
+    const where: string[] = [];
+    const having: string[] = ["a_start IS NOT NULL", "a_root IS NOT NULL"];
+    const aggs = new Set<string>();
+    /** Adds a condition with its bound parameter. */
+    const add = (list: string[], cond: string, key?: string, value?: unknown) => {
+      if (key) params[key] = value;
+      list.push(cond);
     };
-    if (f.name) where("name = {name:String}", "name", f.name);
-    if (f.userId) where("user_id = {userId:String}", "userId", f.userId);
-    if (f.tag) where("has(tags, {tag:String})", "tag", f.tag);
-    if (f.model) where("has(models, {model:String})", "model", f.model);
-    if (f.since) where("start_time >= {since:DateTime64(3)}", "since", toCh(f.since));
-    if (f.minDurationMs != null)
-      where(
-        "dateDiff('millisecond', start_time, end_time) >= {minDur:Int64}",
-        "minDur",
-        f.minDurationMs,
+
+    if (f.q?.trim())
+      add(
+        where,
+        "(positionCaseInsensitiveUTF8(ifNull(name, ''), {q:String}) > 0 OR positionCaseInsensitiveUTF8(ifNull(input_preview, ''), {q:String}) > 0)",
+        "q",
+        f.q.trim(),
       );
-    if (f.status === "error") having.push("has_error = 1");
-    if (f.status === "ok") having.push("has_error = 0");
-    if (f.minCostUsd != null) where("cost_usd >= {minCost:Float64}", "minCost", f.minCostUsd);
+    if (f.name) add(where, "name = {name:String}", "name", f.name);
+    if (f.userId) add(where, "user_id = {userId:String}", "userId", f.userId);
+    if (f.tag) add(where, "has(tags, {tag:String})", "tag", f.tag);
+    if (f.since) add(where, "start_time >= {since:DateTime64(3)}", "since", toCh(f.since));
     if (cursor) {
       params.cTime = toCh(cursor[0]);
       params.cId = cursor[1];
-      having.push("(start_time, root_span_id) < ({cTime:DateTime64(3)}, {cId:String})");
+      having.push("(a_start, a_root) < ({cTime:DateTime64(3)}, {cId:String})");
     }
+    // Whole-trace filters need every row of the trace, not just the root.
+    const agg = (expr: string, cond: string, key?: string, value?: unknown) => {
+      aggs.add(expr);
+      add(having, cond, key, value);
+    };
+    if (f.model)
+      agg(
+        "groupUniqArrayArray(models) AS a_models",
+        "has(a_models, {model:String})",
+        "model",
+        f.model,
+      );
+    if (f.status) agg("max(has_error) AS a_err", `a_err = ${f.status === "error" ? 1 : 0}`);
+    if (f.minCostUsd != null)
+      agg("sum(cost_usd) AS a_cost", "a_cost >= {minCost:Float64}", "minCost", f.minCostUsd);
+    if (f.minDurationMs != null)
+      agg(
+        "max(end_time) AS a_end",
+        "dateDiff('millisecond', a_start, a_end) >= {minDur:Int64}",
+        "minDur",
+        f.minDurationMs,
+      );
+
+    const rootOnly = aggs.size === 0;
+    const ids = await this.ch
+      .query({
+        query: rootOnly
+          ? `SELECT trace_id, min(start_time) AS a_start, anyLast(root_span_id) AS a_root
+             FROM traces
+             WHERE project_id = {projectId:String} AND root_span_id IS NOT NULL
+               ${where.length ? `AND ${where.join(" AND ")}` : ""}
+             GROUP BY trace_id HAVING ${having.join(" AND ")}
+             ORDER BY a_start DESC, a_root DESC LIMIT {limit:UInt32}`
+          : `SELECT trace_id, min(start_time) AS a_start, anyLast(root_span_id) AS a_root,
+               ${[...aggs].join(", ")}
+             FROM traces
+             WHERE project_id = {projectId:String}
+               ${where.length ? `AND trace_id IN (SELECT trace_id FROM traces WHERE project_id = {projectId:String} AND root_span_id IS NOT NULL AND ${where.join(" AND ")})` : ""}
+             GROUP BY trace_id HAVING ${having.join(" AND ")}
+             ORDER BY a_start DESC, a_root DESC LIMIT {limit:UInt32}`,
+        query_params: params,
+        format: "JSONEachRow",
+        clickhouse_settings: { optimize_aggregation_in_order: 1 },
+      })
+      .then((r) => r.json<{ trace_id: string }>());
+    if (ids.length === 0) return { traces: [], nextCursor: null };
+
     const rs = await this.ch.query({
-      query: `${TRACE_ROLLUP} HAVING ${having.join(" AND ")}
-        ORDER BY start_time DESC, root_span_id DESC LIMIT {limit:UInt32}`,
-      query_params: params,
+      query: `${TRACE_ROLLUP.replace("GROUP BY trace_id", "AND trace_id IN {ids:Array(String)} GROUP BY trace_id")}
+        ORDER BY start_time DESC, root_span_id DESC`,
+      query_params: { projectId, ids: ids.slice(0, limit).map((r) => r.trace_id) },
       format: "JSONEachRow",
     });
     const rows = await rs.json<{
@@ -265,8 +314,7 @@ export class ClickHouseSpanStore implements SpanStore {
       total_tokens: string | number;
       cost_usd: number;
     }>();
-    const page = rows.slice(0, limit);
-    const traces: TraceSummary[] = page.map((r) => {
+    const traces: TraceSummary[] = rows.map((r) => {
       const start = fromCh(r.start_time);
       const end = fromCh(r.end_time);
       return {
@@ -284,10 +332,10 @@ export class ClickHouseSpanStore implements SpanStore {
         tags: r.tags.length ? r.tags : null,
       };
     });
-    const last = page.at(-1);
+    const last = traces.at(-1);
     const nextCursor =
-      rows.length > limit && last
-        ? `${fromCh(last.start_time)?.toISOString()}|${last.root_span_id}`
+      ids.length > limit && last?.startTime
+        ? `${last.startTime.toISOString()}|${last.rootSpanId}`
         : null;
     return { traces, nextCursor };
   }
