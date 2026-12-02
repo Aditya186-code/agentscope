@@ -1,3 +1,4 @@
+export * from "./alerts.ts";
 export * from "./api-keys.ts";
 export * from "./clickhouse/client.ts";
 export * from "./clickhouse/store.ts";

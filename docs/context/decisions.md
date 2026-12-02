@@ -63,6 +63,7 @@ Verified against code as of Week 4. One bullet per decision; add new ones at the
 - Client components must not import zod (`@agentscope/schema`): +30 KB. Use `lib/eval-format.ts`, not `lib/evals.ts`.
 
 ## CLI / CI (Week 6)
+
 - SDK trace context is a process-global AsyncLocalStorage (`Symbol.for("agentscope.context")`): spans from any AgentScope instance nest under the CLI's eval trace.
 - Baseline is fetched before upload (never compares with itself). Compare uses only scorers both runs have; judge scorers are dropped (not scored 0) without a judge.
 - Fail-on value: unsigned = absolute, signed = delta, `%` = relative. Exit 0 pass / 1 rule broke / 2 error.
@@ -71,3 +72,10 @@ Verified against code as of Week 4. One bullet per decision; add new ones at the
 
 - Biome (not ESLint/Prettier), `recommended` preset, line width 100, double quotes, organize-imports on; ignores `docs/product`, `next-env.d.ts`. Suppress with `// biome-ignore lint/<group>/<rule>: <reason>` (existing uses: a11y rules on keyboard-driven rows/charts, array-index keys on static lists). `pnpm format` fixes formatting + import order.
 - Plain `grep -r` hits `apps/web/.next` (huge source maps); use `git grep` (add `--untracked` for new files).
+
+## Breadth (Week 7)
+
+- OTLP at `/v1/traces` (the exporter's default path), not `/v1/otlp/...`. Protobuf decoded by a ~150-line hand-written reader: no protobufjs (size + startup). GenAI semconv is unstable, so the mapper accepts old and new attribute names.
+- MCP tool `isError` results mark the span failed but are returned normally (MCP reports tool errors in-band, not by throwing).
+- Python SDK is stdlib-only (urllib + a daemon thread), mirrors the TS SDK's never-raise rules.
+- Alerts: metric rules checked every 60 s by one worker (Redis lock `agentscope:alerts-lock`); rules sharing project+window share one query. Score drop is checked when an experiment is saved (vs previous on the same dataset). Webhook URLs encrypted like provider keys; `redirect: "manual"`, 5 s timeout.

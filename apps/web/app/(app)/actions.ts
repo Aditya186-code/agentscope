@@ -2,20 +2,30 @@
 
 import { randomUUID } from "node:crypto";
 import {
+  ALERT_METRICS,
+  type AlertMetric,
   addDatasetItems,
+  alertMessage,
+  alertUrl,
+  createAlertRule,
   createApiKey,
   createDataset,
   createProject,
+  deleteAlertRule,
   deleteDataset,
   deleteDatasetItem,
   deleteExperiment,
   deleteProviderKey,
+  deliverAlert,
+  getAlertRule,
   getDatasetByName,
   getDatasetItem,
   isUniqueViolation,
   KEY_REVOKED_CHANNEL,
   listDatasets,
+  recordAlert,
   revokeApiKey,
+  setAlertRuleEnabled,
   setProviderKey,
   updateDatasetItem,
 } from "@agentscope/db";
@@ -285,4 +295,73 @@ export async function deleteExperimentAction(id: string): Promise<{ ok: boolean 
   const ok = await deleteExperiment(db, ctx.project.projectId, id);
   revalidatePath("/experiments");
   return { ok };
+}
+
+// ── Alerts (week 7) ─────────────────────────────────────────────────────────
+
+export async function createAlertRuleAction(input: {
+  name: string;
+  metric: string;
+  threshold: number;
+  windowMinutes: number;
+  channel: string;
+  url: string;
+}): Promise<ActionResult> {
+  const ctx = await context();
+  if (!(input.metric in ALERT_METRICS)) return { ok: false, error: "Unknown metric." };
+  if (input.channel !== "slack" && input.channel !== "webhook")
+    return { ok: false, error: "Unknown channel." };
+  try {
+    await createAlertRule(db, ctx.project.projectId, {
+      name: input.name,
+      metric: input.metric as AlertMetric,
+      threshold: input.threshold,
+      windowMinutes: input.windowMinutes,
+      channel: input.channel,
+      url: input.url,
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Couldn't save the rule." };
+  }
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+export async function toggleAlertRuleAction(id: string, enabled: boolean) {
+  const ctx = await context();
+  const ok = await setAlertRuleEnabled(db, ctx.project.projectId, id, enabled);
+  revalidatePath("/settings");
+  return { ok };
+}
+
+export async function deleteAlertRuleAction(id: string) {
+  const ctx = await context();
+  const ok = await deleteAlertRule(db, ctx.project.projectId, id);
+  revalidatePath("/settings");
+  return { ok };
+}
+
+/** Sends a test message to the rule's channel so users can check the webhook. */
+export async function testAlertRuleAction(id: string): Promise<ActionResult> {
+  const ctx = await context();
+  const rule = await getAlertRule(db, ctx.project.projectId, id);
+  if (!rule) return { ok: false, error: "Rule not found." };
+  const message = alertMessage({
+    rule,
+    kind: "test",
+    value: null,
+    project: ctx.project.projectName,
+  });
+  const delivered = await deliverAlert(rule.channel, alertUrl(rule), {
+    text: message,
+    rule: rule.name,
+    metric: rule.metric,
+    value: null,
+    kind: "test",
+  });
+  await recordAlert(db, rule, { kind: "test", value: null, message, delivered, now: new Date() });
+  revalidatePath("/settings");
+  return delivered
+    ? { ok: true }
+    : { ok: false, error: "The webhook didn't accept it (check the URL)." };
 }

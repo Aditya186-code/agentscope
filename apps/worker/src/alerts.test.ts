@@ -1,0 +1,128 @@
+import type { AlertRule, OverviewPoint } from "@agentscope/db";
+import { describe, expect, it } from "vitest";
+import { checkAlerts, checkScoreDrop } from "./alerts.ts";
+
+const rule = (o: Partial<AlertRule>): AlertRule => ({
+  id: crypto.randomUUID(),
+  projectId: "p1",
+  name: "Errors",
+  metric: "error_rate",
+  threshold: "0.1",
+  windowMinutes: 15,
+  minTraces: 5,
+  cooldownMinutes: 60,
+  channel: "slack",
+  encryptedUrl: "x",
+  urlHint: "hooks.slack.com/…",
+  enabled: true,
+  state: "ok",
+  lastValue: null,
+  lastFiredAt: null,
+  lastCheckedAt: null,
+  createdAt: new Date(),
+  ...o,
+});
+const totals = (o: Partial<OverviewPoint>): OverviewPoint => ({
+  traces: 0,
+  errors: 0,
+  p50Ms: null,
+  p95Ms: null,
+  costUsd: 0,
+  tokens: 0,
+  ...o,
+});
+
+function harness(rules: AlertRule[], t: OverviewPoint, ok = true) {
+  const posts: { url: string; body: { text: string } }[] = [];
+  const records: { kind: string; delivered: boolean; message: string }[] = [];
+  let queries = 0;
+  const deps = {
+    rules: async () => rules,
+    totals: async () => {
+      queries++;
+      return t;
+    },
+    projectName: async () => "acme/support",
+    url: () => "https://hooks.slack.com/services/T/B/X",
+    record: async (_r: AlertRule, o: { kind: string; delivered: boolean; message: string }) =>
+      void records.push(o),
+    touch: async () => {},
+    fetch: (async (url: string, init: RequestInit) => {
+      posts.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response("ok", { status: ok ? 200 : 500 });
+    }) as unknown as typeof fetch,
+    appUrl: "https://app.example.com",
+    now: () => new Date("2026-12-02T10:00:00Z"),
+  };
+  return { deps, posts, records, queries: () => queries };
+}
+
+describe("checkAlerts", () => {
+  it("fires once when the error rate crosses the threshold, posting Slack text", async () => {
+    const h = harness([rule({})], totals({ traces: 20, errors: 5 }));
+    expect(await checkAlerts(h.deps)).toEqual({ fired: 1, resolved: 0 });
+    expect(h.posts[0]?.body.text).toContain(
+      "error rate is 25.0% over the last 15 min, above 10.0%",
+    );
+    expect(h.posts[0]?.body.text).toContain("https://app.example.com/overview");
+    expect(h.records[0]).toMatchObject({ kind: "fired", delivered: true });
+  });
+
+  it("doesn't judge error rate on too few traces; respects the cooldown; resolves", async () => {
+    expect(
+      (await checkAlerts(harness([rule({})], totals({ traces: 2, errors: 2 })).deps)).fired,
+    ).toBe(0);
+    const recent = rule({ state: "firing", lastFiredAt: new Date("2026-12-02T09:30:00Z") });
+    expect(
+      (await checkAlerts(harness([recent], totals({ traces: 20, errors: 10 })).deps)).fired,
+    ).toBe(0);
+    const old = rule({ state: "firing", lastFiredAt: new Date("2026-12-02T08:00:00Z") });
+    expect((await checkAlerts(harness([old], totals({ traces: 20, errors: 10 })).deps)).fired).toBe(
+      1,
+    );
+    const h = harness([rule({ state: "firing" })], totals({ traces: 20, errors: 0 }));
+    expect(await checkAlerts(h.deps)).toEqual({ fired: 0, resolved: 1 });
+    expect(h.posts[0]?.body.text).toMatch(/^✅ Resolved/);
+  });
+
+  it("shares one query per project + window and records failed deliveries", async () => {
+    const h = harness(
+      [
+        rule({ metric: "cost_usd", threshold: "1" }),
+        rule({ metric: "traces", threshold: "100" }),
+        rule({ metric: "score_drop", threshold: "0.05" }), // handled on experiment save
+      ],
+      totals({ traces: 500, costUsd: 3 }),
+      false,
+    );
+    expect(await checkAlerts(h.deps)).toEqual({ fired: 2, resolved: 0 });
+    expect(h.queries()).toBe(1);
+    expect(h.records.every((r) => r.delivered === false)).toBe(true);
+  });
+});
+
+describe("checkScoreDrop", () => {
+  it("alerts with a compare link when the eval score drops past the threshold", async () => {
+    const h = harness([rule({ metric: "score_drop", threshold: "0.05" }), rule({})], totals({}));
+    const fired = await checkScoreDrop(
+      { id: "new", name: "pr-42", overall: 0.7 },
+      {
+        ...h.deps,
+        projectName: async () => "acme/support",
+        previous: async () => ({ id: "old", name: "main", overall: 0.9 }),
+      },
+    );
+    expect(fired).toBe(1);
+    expect(h.posts[0]?.body.text).toContain("eval score drop is 20 pts");
+    expect(h.posts[0]?.body.text).toContain("/experiments/compare?a=old&b=new");
+    const none = await checkScoreDrop(
+      { id: "n", name: "x", overall: 0.88 },
+      {
+        ...h.deps,
+        projectName: async () => "p",
+        previous: async () => ({ id: "o", name: "m", overall: 0.9 }),
+      },
+    );
+    expect(none).toBe(0);
+  });
+});

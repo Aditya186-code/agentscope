@@ -1,7 +1,16 @@
-import { listApiKeys, listProviderKeys } from "@agentscope/db";
+import {
+  ALERT_METRICS,
+  formatAlertValue,
+  listAlertEvents,
+  listAlertRules,
+  listApiKeys,
+  listProviderKeys,
+} from "@agentscope/db";
 import type { Metadata } from "next";
+import { fmtAgo } from "@/lib/format";
 import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
+import { AlertsPanel } from "./alerts-panel";
 import { KeysPanel } from "./keys-panel";
 import { ProviderKeyPanel } from "./provider-key-panel";
 
@@ -10,9 +19,11 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const { project } = await requireContext();
-  const [keys, providerKeys] = await Promise.all([
+  const [keys, providerKeys, rules, events] = await Promise.all([
     listApiKeys(db, project.projectId),
     listProviderKeys(db, project.projectId),
+    listAlertRules(db, project.projectId),
+    listAlertEvents(db, project.projectId, 8),
   ]);
   const anthropic = providerKeys.find((k) => k.provider === "anthropic");
   const endpoint = process.env.AGENTSCOPE_PUBLIC_INGEST_URL ?? "http://localhost:4000";
@@ -69,6 +80,52 @@ export default async function SettingsPage() {
                 : null
             }
           />
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-[14px] font-semibold">Alerts</h2>
+            <p className="text-muted max-w-[65ch]">
+              Get a Slack message (or a JSON webhook) when error rate, p95 duration, cost or trace
+              volume crosses a threshold, checked every minute, or when an eval&apos;s score drops
+              against the previous run of its dataset. A firing alert repeats at most hourly and
+              sends a ✅ when it recovers.
+            </p>
+          </div>
+          <AlertsPanel
+            rules={rules.map((r) => {
+              const th = formatAlertValue(r.metric, Number(r.threshold));
+              const label = ALERT_METRICS[r.metric].label;
+              return {
+                id: r.id,
+                name: r.name,
+                condition:
+                  r.metric === "score_drop"
+                    ? `${label} > ${th}`
+                    : `${label} > ${th} over ${r.windowMinutes} min`,
+                channel: r.channel,
+                urlHint: r.urlHint,
+                enabled: r.enabled,
+                state: r.state,
+                lastValue:
+                  r.lastValue === null ? null : formatAlertValue(r.metric, Number(r.lastValue)),
+              };
+            })}
+          />
+          {events.length > 0 && (
+            <ul className="text-[12px] text-muted flex flex-col gap-1">
+              {events.map((e) => (
+                <li key={e.id} className="flex gap-2">
+                  <span className="text-faint w-16 shrink-0">{fmtAgo(e.createdAt)}</span>
+                  <span className="truncate">
+                    {e.kind === "fired" ? "🚨" : e.kind === "resolved" ? "✅" : "🔔"}{" "}
+                    {e.message.split("\n")[0]}
+                    {!e.delivered && <span className="text-error"> (not delivered)</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
 
         <section className="flex flex-col gap-2">

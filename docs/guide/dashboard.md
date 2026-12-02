@@ -100,6 +100,7 @@ List with item and experiment counts; create one by name. A dataset page shows i
 
 - **API keys:** create a key with a name. The full key is shown **once**, with a Copy button and a ready-to-paste snippet (env vars with the key and ingest URL filled in, plus SDK code). Only a SHA-256 hash is stored. The table lists each key's prefix, created and last-used times, and status. **Revoke…** asks for an inline confirmation; revoked keys stay listed in grey and stop working immediately.
 - **Model provider:** this project's Anthropic API key, used only for replays. Write-only: after saving you see `•••• last4`; **Replace** or **Remove** it. Stored AES-256-GCM encrypted (key from `AGENTSCOPE_ENCRYPTION_KEY`, else derived from `BETTER_AUTH_SECRET`). Optional base URL (https; `http://localhost` allowed outside production, which the e2e test uses for a fake API).
+- **Alerts:** rules that post to a Slack incoming webhook (`{text}`) or any https webhook (JSON with `text`, `rule`, `metric`, `value`, `kind`). Metrics: error rate, cost, p95 duration, trace volume (checked every minute over a window, 1–1440 min) and eval score drop (checked when an experiment is saved, against the previous one on the same dataset; the message links the compare page). Rates need a minimum number of traces; a firing rule re-notifies only after its cooldown and sends one "Resolved" message. **Send test**, **Pause** and **Delete** per rule; recent events listed below. Webhook URLs are encrypted like provider keys.
 - **Project:** organisation, project name, project ID and the ingest URL (`AGENTSCOPE_PUBLIC_INGEST_URL`, default `http://localhost:4000`).
 
 All changes are server actions that re-check the session and only touch the current project.
@@ -143,4 +144,4 @@ Shortcuts on the list and trace pages are ignored while you're typing in a text 
 
 ## Planned
 
-- CLI (`agentscope eval run`), baselines and CI comments: week 6.
+- Agent Issues (loop / stuck / swallowed tool error detectors), sessions view, online scoring: see ROADMAP "Later".
