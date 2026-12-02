@@ -1,5 +1,5 @@
-import type { IngestJob } from "@agentscope/queue";
-import { IngestBatch } from "@agentscope/schema";
+import type { ExperimentJob, IngestJob } from "@agentscope/queue";
+import { ExperimentUpload, IngestBatch } from "@agentscope/schema";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
@@ -19,8 +19,18 @@ export interface AppDeps {
   checks: Record<string, HealthCheck>;
   /** Hands a validated batch to the worker (BullMQ in production). */
   enqueue: (job: IngestJob) => Promise<void>;
+  /** Hands an uploaded experiment to the worker. */
+  enqueueExperiment: (job: ExperimentJob) => Promise<void>;
+  /** A dataset's items by name (for `agentscope eval run`), or null. */
+  getDataset: (projectId: string, name: string) => Promise<DatasetPayload | null>;
   /** Maps a request to a project id (via its API key), or null if unauthorized. */
   resolveProjectId: (req: Request) => Promise<string | null>;
+}
+
+export interface DatasetPayload {
+  id: string;
+  name: string;
+  items: { id: string; input: unknown; expected: unknown }[];
 }
 
 /** Built as a factory so tests can inject fake dependencies. */
@@ -70,6 +80,39 @@ export function createApp(deps: AppDeps) {
       return c.json({ accepted: parsed.data.batch.length }, 202);
     },
   );
+
+  app.post(
+    "/v1/experiments",
+    bodyLimit({
+      maxSize: MAX_BODY_BYTES,
+      onError: (c) => c.json({ error: "payload_too_large" }, 413),
+    }),
+    async (c) => {
+      const projectId = await deps.resolveProjectId(c.req.raw);
+      if (!projectId) return c.json({ error: "unauthorized" }, 401);
+      const parsed = ExperimentUpload.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success)
+        return c.json(
+          { error: "invalid_experiment", issues: parsed.error.issues.slice(0, 20) },
+          400,
+        );
+      try {
+        await deps.enqueueExperiment({ projectId, upload: parsed.data });
+      } catch (err) {
+        console.error("enqueue failed", err);
+        return c.json({ error: "unavailable", retry: true }, 503);
+      }
+      return c.json({ id: parsed.data.id }, 202);
+    },
+  );
+
+  app.get("/v1/datasets/:name", async (c) => {
+    const projectId = await deps.resolveProjectId(c.req.raw);
+    if (!projectId) return c.json({ error: "unauthorized" }, 401);
+    const dataset = await deps.getDataset(projectId, c.req.param("name"));
+    if (!dataset) return c.json({ error: "not_found" }, 404);
+    return c.json(dataset);
+  });
 
   return app;
 }

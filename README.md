@@ -12,6 +12,7 @@ AgentScope is observability for AI agents: a "Sentry for agents". A small TypeSc
 - **Storage**: spans in ClickHouse (or Postgres with `SPAN_STORE=postgres`); every dashboard query < 70 ms on 1M spans.
 - **Dashboard**: email/password login (GitHub optional), project overview (traces, error rate, p50/p95, cost, tokens over time), traces list with filters kept in the URL, trace detail with span tree, waterfall and inspector, API key management, project switcher, `⌘K` palette, keyboard navigation.
 - **Replay & diff**: on any LLM step, edit the system prompt / model / max tokens and re-run the agent from there. Tool calls reuse the results recorded in the original run; a call the original never made stops the replay as "diverged". Results open side by side with token, cost and duration deltas. Needs an Anthropic key per project (Settings → Model provider, encrypted at rest).
+- **Datasets & experiments**: "+ Dataset" on any span saves it as a test case; datasets support add/edit, JSONL import/export. Experiments (uploaded by `pnpm example:eval`, the CLI from week 6, or `POST /v1/experiments`) are scored with exact / contains / regex / JSON schema / numeric / LLM-judge scorers, and any two can be compared item by item with regressions highlighted.
 - **Pricing table** for current Claude models; unknown models get no cost instead of a guess.
 
 ## Quickstart (about 5 minutes)

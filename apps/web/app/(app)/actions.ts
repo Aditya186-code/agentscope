@@ -2,16 +2,27 @@
 
 import { randomUUID } from "node:crypto";
 import {
+  addDatasetItems,
   createApiKey,
+  createDataset,
   createProject,
+  deleteDataset,
+  deleteDatasetItem,
+  deleteExperiment,
   deleteProviderKey,
+  getDatasetByName,
+  getDatasetItem,
+  isUniqueViolation,
   KEY_REVOKED_CHANNEL,
+  listDatasets,
   revokeApiKey,
   setProviderKey,
+  updateDatasetItem,
 } from "@agentscope/db";
 import { cannotReplay } from "@agentscope/replay";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
+import { parseJsonl } from "@/lib/evals";
 import { db, redis, replayQueue, store } from "@/lib/server";
 import { getContext, PROJECT_COOKIE } from "@/lib/session";
 
@@ -127,4 +138,151 @@ export async function startReplayAction(
     return { ok: false, error: "Couldn't queue the replay (is Redis running?)." };
   }
   return { ok: true, replayTraceId };
+}
+
+// ── Datasets & experiments (week 5) ─────────────────────────────────────────
+
+export type ActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+const MAX_JSON_CHARS = 256_000;
+const tooBig = (...vals: unknown[]) =>
+  vals.some((v) => v !== undefined && JSON.stringify(v).length > MAX_JSON_CHARS);
+
+function cleanName(name: string) {
+  return name.trim().replace(/\s+/g, " ").slice(0, 100);
+}
+
+export async function createDatasetAction(
+  name: string,
+  description?: string,
+): Promise<ActionResult<{ id: string }>> {
+  const ctx = await context();
+  const clean = cleanName(name);
+  if (!clean) return { ok: false, error: "Give the dataset a name." };
+  try {
+    const d = await createDataset(db, ctx.project.projectId, clean, description?.trim() || null);
+    revalidatePath("/datasets");
+    return { ok: true, id: d.id };
+  } catch (err) {
+    if (isUniqueViolation(err)) return { ok: false, error: `"${clean}" already exists.` };
+    throw err;
+  }
+}
+
+export async function deleteDatasetAction(id: string): Promise<{ ok: boolean }> {
+  const ctx = await context();
+  const ok = await deleteDataset(db, ctx.project.projectId, id);
+  revalidatePath("/datasets");
+  return { ok };
+}
+
+/** For the "Add to dataset" dialog. */
+export async function listDatasetsAction(): Promise<{ id: string; name: string; items: number }[]> {
+  const ctx = await context();
+  return (await listDatasets(db, ctx.project.projectId)).map((d) => ({
+    id: d.id,
+    name: d.name,
+    items: d.items,
+  }));
+}
+
+export async function addDatasetItemAction(
+  datasetId: string,
+  item: { input: unknown; expected?: unknown },
+): Promise<ActionResult> {
+  const ctx = await context();
+  if (item.input === undefined) return { ok: false, error: "Input is required." };
+  if (tooBig(item.input, item.expected)) return { ok: false, error: "That item is too large." };
+  const n = await addDatasetItems(db, ctx.project.projectId, datasetId, [item]);
+  if (!n) return { ok: false, error: "Dataset not found." };
+  revalidatePath(`/datasets/${datasetId}`);
+  return { ok: true };
+}
+
+export async function updateDatasetItemAction(
+  datasetId: string,
+  itemId: string,
+  item: { input: unknown; expected?: unknown },
+): Promise<ActionResult> {
+  const ctx = await context();
+  if (item.input === undefined) return { ok: false, error: "Input is required." };
+  if (tooBig(item.input, item.expected)) return { ok: false, error: "That item is too large." };
+  const ok = await updateDatasetItem(db, ctx.project.projectId, itemId, {
+    input: item.input,
+    expected: item.expected ?? null,
+  });
+  revalidatePath(`/datasets/${datasetId}`);
+  return ok ? { ok: true } : { ok: false, error: "Item not found." };
+}
+
+/** Full item for the edit dialog (rows only carry previews). */
+export async function getDatasetItemAction(itemId: string) {
+  const ctx = await context();
+  const it = await getDatasetItem(db, ctx.project.projectId, itemId);
+  return it ? { id: it.id, input: it.input, expected: it.expected } : null;
+}
+
+export async function deleteDatasetItemAction(datasetId: string, itemId: string) {
+  const ctx = await context();
+  const ok = await deleteDatasetItem(db, ctx.project.projectId, itemId);
+  revalidatePath(`/datasets/${datasetId}`);
+  return { ok };
+}
+
+export async function importJsonlAction(
+  datasetId: string,
+  text: string,
+): Promise<ActionResult<{ added: number; errors: string[] }>> {
+  const ctx = await context();
+  if (text.length > 20_000_000) return { ok: false, error: "File is over 20 MB." };
+  const { items, errors } = parseJsonl(text);
+  if (items.length === 0)
+    return { ok: false, error: errors[0] ?? 'No items found. Each line needs {"input": …}.' };
+  const added = await addDatasetItems(db, ctx.project.projectId, datasetId, items);
+  if (!added) return { ok: false, error: "Dataset not found." };
+  revalidatePath(`/datasets/${datasetId}`);
+  return { ok: true, added, errors: errors.slice(0, 20) };
+}
+
+/** "Add to dataset" from a span: into an existing dataset, or a new one by name. */
+export async function addSpanToDatasetAction(o: {
+  traceId: string;
+  spanId: string;
+  datasetId?: string;
+  newDatasetName?: string;
+  input: unknown;
+  expected?: unknown;
+}): Promise<ActionResult<{ datasetId: string; datasetName: string }>> {
+  const ctx = await context();
+  const pid = ctx.project.projectId;
+  if (o.input === undefined) return { ok: false, error: "Input is required." };
+  if (tooBig(o.input, o.expected)) return { ok: false, error: "That item is too large." };
+  // Only spans of this project can be added.
+  if (!(await store.getSpan(pid, o.traceId, o.spanId)))
+    return { ok: false, error: "Span not found." };
+
+  let datasetId = o.datasetId;
+  let datasetName = "";
+  if (!datasetId) {
+    const name = cleanName(o.newDatasetName ?? "");
+    if (!name) return { ok: false, error: "Pick a dataset or name a new one." };
+    const existing = await getDatasetByName(db, pid, name);
+    datasetId = existing?.id ?? (await createDataset(db, pid, name)).id;
+    datasetName = name;
+  }
+  const n = await addDatasetItems(db, pid, datasetId, [
+    { input: o.input, expected: o.expected, sourceTraceId: o.traceId, sourceSpanId: o.spanId },
+  ]);
+  if (!n) return { ok: false, error: "Dataset not found." };
+  if (!datasetName)
+    datasetName = (await listDatasets(db, pid)).find((d) => d.id === datasetId)?.name ?? "";
+  revalidatePath("/datasets");
+  return { ok: true, datasetId, datasetName };
+}
+
+export async function deleteExperimentAction(id: string): Promise<{ ok: boolean }> {
+  const ctx = await context();
+  const ok = await deleteExperiment(db, ctx.project.projectId, id);
+  revalidatePath("/experiments");
+  return { ok };
 }

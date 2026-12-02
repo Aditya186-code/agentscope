@@ -36,7 +36,13 @@ export function createMockClaude(): Anthropic {
             input: step.input,
           },
         ]
-      : [{ type: "text", text: finalAnswer(order, wantsRefund, lastFailed) }];
+      : [
+          {
+            type: "text",
+            // A prompt asking for empathy changes the scripted reply, so experiments differ.
+            text: `${/empath/i.test(String(params.system ?? "")) ? "Sorry for the trouble! " : ""}${finalAnswer(order, wantsRefund, lastFailed)}`,
+          },
+        ];
 
     return {
       id: `msg_mock_${Date.now()}`,

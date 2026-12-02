@@ -12,8 +12,10 @@
   },
   "dependencies": {
     "@agentscope/db": "workspace:*",
+    "@agentscope/evals": "workspace:*",
     "@agentscope/queue": "workspace:*",
     "@agentscope/replay": "workspace:*",
+    "@agentscope/schema": "workspace:*",
     "better-auth": "^1.7.29",
     "ioredis": "^6.1.1",
     "next": "^16.4.6",

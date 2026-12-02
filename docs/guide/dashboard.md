@@ -80,9 +80,21 @@ The selected span is kept in the URL as `?span=<id>`, so a link opens the trace 
 
 **Replay from here (LLM spans):** opens a dialog prefilled with the call's system prompt, model and max tokens. Edit any of them and press **Replay with changes** (`⌘↵`). The worker re-sends that call through the project's Anthropic key, then keeps the agent loop going: each tool call whose name + arguments match one in the original run gets the recorded result; a call the original never made stops the replay with status **diverged**. Replays are saved as new traces tagged `replay` (at most 10 model turns). Only the fields you changed are sent, so untouched prompt blocks (and their `cache_control`) stay as they were.
 
+**+ Dataset (any span):** saves the span's input as a test case and its output as the expected answer (LLM spans: the reply text). Both are editable; text that isn't JSON is stored as a string. Pick a dataset or type a new name.
+
 ### Compare (`/compare?a=<original>&b=<replay>`)
 
 Opened automatically after starting a replay, or via **Compare with original →** on a replay trace. Two columns: the original from the replayed step onward, and the replay. Each step shows its type, model or tool name, text output (tool calls as `→ name(args)`), tokens, cost and duration; the replay column header shows deltas (red = more, green = less). Replayed tool steps are marked **recorded result** or **not in original run**. Status at the top: Running…, Completed, Diverged, Hit turn limit or Failed (with the reason). The page refreshes every 1.5 s until the replay finishes.
+
+### Datasets (`/datasets`, `/datasets/[id]`)
+
+List with item and experiment counts; create one by name. A dataset page shows its items (input, expected, source trace link) with **Edit** / **Delete**, **+ Add item**, **Import JSONL** (one `{"input": …, "expected": …}` per line; bad lines are skipped and reported; max 10,000 per file), **Export** (same format) and **Delete…**, plus links to recent experiments on it. Up to 1,000 items are shown.
+
+### Experiments (`/experiments`, `/experiments/[id]`, `/experiments/compare?a=&b=`)
+
+- **List:** score (mean of all scorers), per-scorer means, items/errors, cost, p50, branch@sha. Tick two rows and press **Compare A ↔ B** (the older one is A).
+- **Detail:** summary tiles and every result: input, expected, output (or error), scores (hover for the reason), latency, cost, trace link. Long values expand on click.
+- **Compare:** per-scorer A / B / Δ (points), counts of regressed / improved / same / only-in-A / only-in-B items (click to filter), then each item side by side. Regressions come first and are tinted red. Items are matched by dataset item id, else by identical input. **Swap A ↔ B** flips the baseline.
 
 ### Settings (`/settings`)
 
@@ -131,4 +143,4 @@ Shortcuts on the list and trace pages are ignored while you're typing in a text 
 
 ## Planned
 
-- Datasets, scorers and experiments: week 5.
+- CLI (`agentscope eval run`), baselines and CI comments: week 6.

@@ -40,6 +40,27 @@ export function Palette({
         run: go("/traces"),
       },
       {
+        id: "go-overview",
+        group: "Go to",
+        title: "Overview",
+        keywords: "charts dashboard stats",
+        run: go("/overview"),
+      },
+      {
+        id: "go-datasets",
+        group: "Go to",
+        title: "Datasets",
+        keywords: "test cases evals jsonl",
+        run: go("/datasets"),
+      },
+      {
+        id: "go-experiments",
+        group: "Go to",
+        title: "Experiments",
+        keywords: "evals scores compare runs",
+        run: go("/experiments"),
+      },
+      {
         id: "go-settings",
         group: "Go to",
         title: "Settings",

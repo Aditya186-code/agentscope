@@ -54,6 +54,14 @@ Verified against code as of Week 4. One bullet per decision; add new ones at the
 - Replay written as a new trace: root id `${traceId}-root`, tag `replay`, attributes `replayOf`/`replayFrom`; spans written per step so the UI shows progress.
 - Provider keys: AES-256-GCM, stored as `v1.<iv>.<tag>.<ciphertext>` (base64url). Key = `AGENTSCOPE_ENCRYPTION_KEY` (32 bytes base64) else HKDF-SHA256 of `BETTER_AUTH_SECRET`; changing either makes stored keys unreadable. Decrypted only in the worker. Optional base URL must be https (http://localhost in dev) to block SSRF.
 
+## Evals (Week 5)
+
+- Experiments run client-side (user's agent), upload via `POST /v1/experiments` → queue → worker saves; client uuid = idempotent.
+- No `scorers` table: configs stored on each experiment. Scores always 0–1; failing scorer = 0 + reason, never throws.
+- Results matched across experiments by `itemId`, else `stableStringify(input)`.
+- `dataset_items.seq` (bigserial) orders items; `created_at` can't (same ms in bulk inserts).
+- Client components must not import zod (`@agentscope/schema`): +30 KB. Use `lib/eval-format.ts`, not `lib/evals.ts`.
+
 ## Tooling
 
 - Biome (not ESLint/Prettier), `recommended` preset, line width 100, double quotes, organize-imports on; ignores `docs/product`, `next-env.d.ts`. Suppress with `// biome-ignore lint/<group>/<rule>: <reason>` (existing uses: a11y rules on keyboard-driven rows/charts, array-index keys on static lists). `pnpm format` fixes formatting + import order.

@@ -1,4 +1,10 @@
-import { createDb, createDbApiKeyResolver, KEY_REVOKED_CHANNEL } from "@agentscope/db";
+import {
+  createDb,
+  createDbApiKeyResolver,
+  getDatasetByName,
+  KEY_REVOKED_CHANNEL,
+  listDatasetItems,
+} from "@agentscope/db";
 import { createIngestQueue } from "@agentscope/queue";
 import { serve } from "@hono/node-server";
 import { Redis } from "ioredis";
@@ -25,6 +31,17 @@ const app = createApp({
     redis: async () => (await ingestQueue.connection.ping()) === "PONG",
   },
   enqueue: ingestQueue.enqueue,
+  enqueueExperiment: ingestQueue.enqueueExperiment,
+  getDataset: async (projectId, name) => {
+    const d = await getDatasetByName(db, projectId, name);
+    if (!d) return null;
+    const items = await listDatasetItems(db, projectId, d.id, 100_000);
+    return {
+      id: d.id,
+      name: d.name,
+      items: items.map((i) => ({ id: i.id, input: i.input, expected: i.expected })),
+    };
+  },
   resolveProjectId: (req) => keys.resolve(bearerToken(req)),
 });
 
