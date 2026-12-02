@@ -16,8 +16,8 @@ const DEFAULT_KEYS = [
 /**
  * A ready-made redactor: masks values under keys that start or end with any of
  * `keys` (case-insensitive, ignoring `_` and `-`, anywhere in the tree), plus
- * optional regex patterns inside strings. `access_token` and `x-api-key` are
- * masked; `max_tokens` is not.
+ * every match of `patterns` inside strings. `access_token`, `x-api-key` and
+ * `secret_key` are masked; `max_tokens` and `token_count` are not.
  *
  *   new AgentScope({ redact: redactKeys(["email"], { patterns: [/\b\d{16}\b/g] }) })
  */
@@ -27,7 +27,10 @@ export function redactKeys(
 ): Redactor {
   const needles = [...(opts.defaults === false ? [] : DEFAULT_KEYS), ...keys].map(norm);
   const mask = opts.replacement ?? "[redacted]";
-  const patterns = opts.patterns ?? [];
+  // Always replace every match, even if the caller forgot the `g` flag.
+  const patterns = (opts.patterns ?? []).map((re) =>
+    re.global ? re : new RegExp(re.source, `${re.flags}g`),
+  );
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") return patterns.reduce((s, re) => s.replace(re, mask), v);
     if (Array.isArray(v)) return v.map(walk);
@@ -35,7 +38,12 @@ export function redactKeys(
       const out: Record<string, unknown> = {};
       for (const [k, val] of Object.entries(v)) {
         const nk = norm(k);
-        out[k] = needles.some((n) => nk.startsWith(n) || nk.endsWith(n)) ? mask : walk(val);
+        out[k] = needles.some(
+          // "token" only as a suffix, so `tokens`/`token_count` (usage numbers) stay visible.
+          (n) => nk.endsWith(n) || (n !== "token" && nk.startsWith(n)),
+        )
+          ? mask
+          : walk(val);
       }
       return out;
     }

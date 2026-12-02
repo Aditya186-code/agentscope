@@ -13,11 +13,13 @@
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
-    "db:create-key": "tsx --env-file=../../.env src/scripts/create-key.ts"
+    "db:create-key": "tsx --env-file=../../.env src/scripts/create-key.ts",
+    "db:backfill-clickhouse": "tsx --env-file=../../.env src/scripts/backfill-clickhouse.ts"
   },
   "dependencies": {
     "@agentscope/pricing": "workspace:*",
     "@agentscope/schema": "workspace:*",
+    "@clickhouse/client": "^1.25.0",
     "drizzle-orm": "^0.45.4",
     "postgres": "^4.2.0"
   },

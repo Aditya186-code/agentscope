@@ -1,5 +1,5 @@
 import "server-only";
-import { createDb, PostgresSpanStore } from "@agentscope/db";
+import { createDb, createSpanStore } from "@agentscope/db";
 import { Redis } from "ioredis";
 
 // Only the connection pool is kept on globalThis (so dev hot reloads don't open new pools).
@@ -14,7 +14,7 @@ function connect() {
 
 if (!g.__asDb) g.__asDb = connect();
 export const db = g.__asDb.db;
-export const store = new PostgresSpanStore(db);
+export const store = createSpanStore(db);
 
 /** Shared Redis connection (pub/sub notifications, queues). Connects on first use. */
 export function redis(): Redis {

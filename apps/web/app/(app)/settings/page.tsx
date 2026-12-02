@@ -28,7 +28,7 @@ export default async function SettingsPage() {
             <h2 className="text-[14px] font-semibold">API keys</h2>
             <p className="text-muted max-w-[65ch]">
               Your agent uses a key to send traces to this project. A key is shown once when you
-              create it; we only store a hash. Revoked keys stop working within a minute.
+              create it; we only store a hash. Revoked keys stop working immediately.
             </p>
           </div>
           <KeysPanel

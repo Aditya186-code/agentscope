@@ -1,7 +1,7 @@
 import { createApiKey, findProjectBySlug } from "../api-keys.ts";
 import { createDb } from "../client.ts";
 
-/** Usage: pnpm db:create-key [projectSlug=default] [name=local] */
+/** Usage: pnpm db:create-key [orgSlug/projectSlug | projectSlug = default] [name=local] */
 const url = process.env.DATABASE_URL;
 if (!url) throw new Error("DATABASE_URL is not set");
 const [slug = "default", name = "local"] = process.argv.slice(2);

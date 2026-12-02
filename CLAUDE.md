@@ -4,7 +4,7 @@ Observability + evals for AI agents ("Sentry for agents"). Full plan: `docs/PLAN
 
 ## Stack
 
-pnpm workspaces + Turborepo · TypeScript everywhere · Next.js 16 + Tailwind 4 (apps/web; reads via `SpanStore`; Better Auth email/password login) · Hono (apps/ingest) · BullMQ worker (apps/worker) · Postgres + Drizzle · ClickHouse for spans (from week 3) · Redis · Zod schemas in packages/schema · Vitest.
+pnpm workspaces + Turborepo · TypeScript everywhere · Next.js 16 + Tailwind 4 (apps/web; reads via `SpanStore`; Better Auth email/password login) · Hono (apps/ingest) · BullMQ worker (apps/worker) · Postgres + Drizzle · ClickHouse for spans (`createSpanStore()`: ClickHouse when `CLICKHOUSE_URL` is set, else Postgres) · Redis · Zod schemas in packages/schema · Vitest.
 
 ## Conventions
 
@@ -26,11 +26,13 @@ Pages ship 133–141 KB gz today (React + Next runtime is ~125 KB of that), so t
 ## Commands
 
 - `pnpm run bootstrap` — first run / after reset: infra up + migrate + seed (note: `pnpm setup` is a pnpm builtin — never use it)
-- `pnpm infra:up` / `pnpm infra:down` / `pnpm infra:reset` — local Postgres (:5433) + Redis (:6380)
+- `pnpm infra:up` / `pnpm infra:down` / `pnpm infra:reset` — local Postgres (:5433) + Redis (:6380) + ClickHouse (:8124)
 - `pnpm db:generate` — after editing `packages/db/src/schema.ts`, create a migration; then `pnpm db:migrate`
 - `pnpm db:studio` — browse the database
+- `pnpm db:backfill-clickhouse` — one-time copy of spans recorded in Postgres into ClickHouse
+- `pnpm bench:ingest` — ingest load test (needs `pnpm dev`; uses and deletes a throwaway org)
 - `pnpm db:create-key [projectSlug] [name]` — create an ingest API key (printed once)
-- `pnpm dev` — ingest API on :4000 + dashboard on http://localhost:3000
+- `pnpm dev` — ingest API on :4000 + worker + dashboard on http://localhost:3000
 - `pnpm example` — run the traced Claude support agent (mock Claude unless `ANTHROPIC_API_KEY` is set)
 - `pnpm check` — lint + typecheck + tests (needs infra up: db tests use the `agentscope_test` database)
 - `pnpm format` — auto-fix formatting and imports

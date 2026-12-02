@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { Db } from "./client.ts";
-import { apiKeys, projects } from "./schema.ts";
+import { apiKeys, organizations, projects } from "./schema.ts";
 
 export const API_KEY_PREFIX = "as_live_";
 const KEY_RE = /^as_live_[A-Za-z0-9_-]{43}$/;
@@ -123,9 +123,30 @@ export function createDbApiKeyResolver(db: Db, opts: Partial<ApiKeyResolverOptio
   });
 }
 
-export async function findProjectBySlug(db: Db, slug: string) {
-  const [row] = await db.select().from(projects).where(eq(projects.slug, slug)).limit(1);
-  return row ?? null;
+/**
+ * Finds a project by "orgSlug/projectSlug", or by bare project slug when that's
+ * unambiguous. Every workspace has a "default" project, so a bare slug matching
+ * several projects throws instead of guessing.
+ */
+export async function findProjectBySlug(db: Db, ref: string) {
+  const [orgSlug, projectSlug] = ref.includes("/") ? ref.split("/", 2) : [null, ref];
+  const rows = await db
+    .select({ project: projects, orgSlug: organizations.slug })
+    .from(projects)
+    .innerJoin(organizations, eq(organizations.id, projects.orgId))
+    .where(
+      orgSlug
+        ? and(eq(projects.slug, projectSlug as string), eq(organizations.slug, orgSlug))
+        : eq(projects.slug, projectSlug as string),
+    )
+    .limit(20);
+  if (rows.length > 1)
+    throw new Error(
+      `'${ref}' matches ${rows.length} projects; use org/project, one of: ${rows
+        .map((r) => `${r.orgSlug}/${r.project.slug}`)
+        .join(", ")}`,
+    );
+  return rows[0]?.project ?? null;
 }
 
 export interface ApiKeySummary {

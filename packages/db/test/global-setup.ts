@@ -1,6 +1,7 @@
 import postgres from "postgres";
+import { migrateClickHouse } from "../src/clickhouse/client.ts";
 import { migrateDb } from "../src/migrate.ts";
-import { TEST_DATABASE_URL } from "./env.ts";
+import { TEST_CLICKHOUSE_URL, TEST_DATABASE_URL } from "./env.ts";
 
 export default async function setup() {
   const url = new URL(TEST_DATABASE_URL);
@@ -16,4 +17,7 @@ export default async function setup() {
     await admin.end();
   }
   await migrateDb(TEST_DATABASE_URL);
+  await migrateClickHouse(TEST_CLICKHOUSE_URL).catch((err) => {
+    throw new Error(`ClickHouse not reachable for tests — run \`pnpm infra:up\`. (${err})`);
+  });
 }

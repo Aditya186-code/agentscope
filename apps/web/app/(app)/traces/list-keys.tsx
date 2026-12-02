@@ -20,7 +20,12 @@ export function ListKeys({ autoRefresh }: { autoRefresh: boolean }) {
       list[active]?.scrollIntoView({ block: "nearest" });
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input,textarea"))
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        (e.target as HTMLElement).closest("input,textarea,select")
+      )
         return;
       if (e.key === "j" || e.key === "ArrowDown") {
         e.preventDefault();

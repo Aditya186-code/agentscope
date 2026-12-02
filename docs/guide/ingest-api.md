@@ -1,0 +1,167 @@
+# Ingest API
+
+The ingest service (`apps/ingest`) listens on `http://localhost:4000` locally (`INGEST_PORT`). The SDK is the normal client; this page is for writing other clients or debugging. Schemas live in `packages/schema/src/span.ts`; the handler in `apps/ingest/src/app.ts`.
+
+## `POST /v1/ingest`
+
+### Headers
+
+| Header          | Value                                                                                |
+| --------------- | ------------------------------------------------------------------------------------ |
+| `Authorization` | `Bearer as_live_<43 chars>`: a project API key from Settings or `pnpm db:create-key` |
+| `Content-Type`  | `application/json`                                                                   |
+
+A key belongs to exactly one project; every event in the request is stored in that project.
+
+### Body
+
+```json
+{
+  "batch": [
+    {
+      "type": "span-start",
+      "span": {
+        "id": "6f1c0c1e-0d7a-4b1e-9a51-2f0c2b8f4a10",
+        "traceId": "0b7e3c52-6c1d-4f43-8d55-1f8a6a2f9e77",
+        "parentId": null,
+        "name": "support-agent",
+        "type": "agent",
+        "startTime": "2026-12-02T10:00:00.000Z",
+        "input": { "question": "Where is order 4471?" },
+        "userId": "u_42",
+        "sessionId": "session-u_42",
+        "tags": ["mock"],
+        "attributes": { "release": "1.4.0" }
+      }
+    },
+    {
+      "type": "span-start",
+      "span": {
+        "id": "a2d9...",
+        "traceId": "0b7e3c52-6c1d-4f43-8d55-1f8a6a2f9e77",
+        "parentId": "6f1c0c1e-0d7a-4b1e-9a51-2f0c2b8f4a10",
+        "name": "anthropic.messages.create",
+        "type": "llm",
+        "provider": "anthropic",
+        "model": "claude-opus-5-5",
+        "startTime": "2026-12-02T10:00:00.050Z",
+        "input": { "messages": [{ "role": "user", "content": "Where is order 4471?" }] }
+      }
+    },
+    {
+      "type": "span-end",
+      "span": {
+        "id": "a2d9...",
+        "traceId": "0b7e3c52-6c1d-4f43-8d55-1f8a6a2f9e77",
+        "endTime": "2026-12-02T10:00:01.900Z",
+        "status": "ok",
+        "model": "claude-opus-5-5",
+        "output": {
+          "content": [{ "type": "text", "text": "Let me look that up." }],
+          "stop_reason": "tool_use"
+        },
+        "usage": {
+          "promptTokens": 2000,
+          "completionTokens": 300,
+          "cacheReadTokens": 10000,
+          "cacheWriteTokens": 0
+        }
+      }
+    }
+  ]
+}
+```
+
+A span is normally sent as two events with the same `id`: `span-start` when it begins and `span-end` when it finishes. They can arrive in the same batch or different batches, in either order.
+
+### `span-start` fields
+
+| Field        | Type                                          | Required | Rules                                                       |
+| ------------ | --------------------------------------------- | -------- | ----------------------------------------------------------- |
+| `id`         | string                                        | yes      | 1–128 chars, unique per project (generate it client-side)   |
+| `traceId`    | string                                        | yes      | 1–128 chars; all spans of one run share it                  |
+| `parentId`   | string or `null`                              | no       | 1–128 chars; `null` (default) marks the root span           |
+| `name`       | string                                        | yes      | 1–256 chars                                                 |
+| `type`       | `agent`, `llm`, `tool`, `retrieval`, `custom` | no       | default `custom`                                            |
+| `startTime`  | string                                        | yes      | ISO 8601 date-time; a UTC offset (e.g. `+02:00`) is allowed |
+| `input`      | any JSON                                      | no       | truncated by the worker above 256 K chars (see below)       |
+| `model`      | string                                        | no       | ≤ 128 chars                                                 |
+| `provider`   | string                                        | no       | ≤ 64 chars                                                  |
+| `sessionId`  | string                                        | no       | ≤ 256 chars                                                 |
+| `userId`     | string                                        | no       | ≤ 256 chars                                                 |
+| `tags`       | string[]                                      | no       | ≤ 50 tags, each ≤ 64 chars; default `[]`                    |
+| `attributes` | object of string → string                     | no       | default `{}`                                                |
+
+### `span-end` fields
+
+| Field          | Type            | Required | Rules                                                                                                   |
+| -------------- | --------------- | -------- | ------------------------------------------------------------------------------------------------------- |
+| `id`           | string          | yes      | same id as the start event                                                                              |
+| `traceId`      | string          | yes      | 1–128 chars                                                                                             |
+| `endTime`      | string          | yes      | ISO 8601 date-time                                                                                      |
+| `output`       | any JSON        | no       | truncated above 256 K chars                                                                             |
+| `status`       | `ok` or `error` | no       | default `ok`                                                                                            |
+| `errorMessage` | string          | no       | ≤ 4,096 chars                                                                                           |
+| `model`        | string          | no       | ≤ 128 chars                                                                                             |
+| `usage`        | object          | no       | `promptTokens`, `completionTokens`, `cacheReadTokens`, `cacheWriteTokens`: integers ≥ 0, each default 0 |
+
+`promptTokens` is uncached input tokens; cache reads and writes are separate and priced separately. Cost (`cost_usd`) is computed by the worker when a span's model and usage arrive in the **same batch** and the model is in the price table (`packages/pricing`); otherwise cost is left empty. The SDK always puts `model` on the end event of LLM spans, so this holds for SDK users.
+
+### Limits
+
+| Limit                   | Value                              | What happens                                                                                            |
+| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Request body            | 5 MB (5,242,880 bytes)             | `413`                                                                                                   |
+| Events per batch        | 1–500                              | `400`                                                                                                   |
+| `input` / `output` size | 256 K characters of JSON (262,144) | Accepted, then stored as `{ "_truncated": true, "originalChars": n, "preview": "<first 4,096 chars>" }` |
+
+### Responses
+
+Checks run in this order: body size, then API key, then validation, then enqueue.
+
+| Status | Body                                            | Meaning / what a client should do                                                                                                    |
+| ------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `202`  | `{ "accepted": <number of events> }`            | Validated and queued. Spans appear in the dashboard once the worker has written them (normally well under a second).                 |
+| `400`  | `{ "error": "invalid_batch", "issues": [...] }` | Body isn't valid JSON or doesn't match the schema. `issues` has up to 20 Zod issues (`path`, `message`, ...). Don't retry unchanged. |
+| `401`  | `{ "error": "unauthorized" }`                   | Missing, malformed, unknown or revoked key. Don't retry.                                                                             |
+| `413`  | `{ "error": "payload_too_large" }`              | Body over 5 MB. Split the batch.                                                                                                     |
+| `503`  | `{ "error": "unavailable", "retry": true }`     | The queue (Redis) is unreachable. Retry later.                                                                                       |
+| `500`  | `{ "error": "internal_error" }`                 | Unexpected server error.                                                                                                             |
+
+A `202` means the batch is in the queue, not yet in the database. The worker retries a failed write up to 8 times with exponential backoff.
+
+### Idempotency
+
+Rows are keyed by `(project, span id)`. Writes are upserts that keep existing values unless the new event provides one, so:
+
+- Sending the same batch twice doesn't create duplicates. Clients can safely retry after a timeout or `503`.
+- Start and end events merge into one row regardless of order or batch.
+- A later event can fill in fields (for example `model` or `usage`) that an earlier one left out. It can't clear a field back to empty.
+
+### Revocation
+
+Revoking a key in the dashboard takes effect immediately: the dashboard publishes the key id on Redis and ingest drops its cached copy. If that message is missed, the key stops working within 60 s (the cache lifetime).
+
+### Example
+
+```bash
+export AGENTSCOPE_API_KEY=as_live_...   # your key
+curl -s -X POST localhost:4000/v1/ingest \
+  -H 'content-type: application/json' \
+  -H "authorization: Bearer $AGENTSCOPE_API_KEY" \
+  -d '{"batch":[{"type":"span-start","span":{"id":"s1","traceId":"t1","name":"agent","type":"agent","startTime":"2026-12-02T10:00:00Z"}}]}'
+# {"accepted":1}
+```
+
+## `GET /health`
+
+No authentication. Checks Postgres (`select 1`) and Redis (`PING`).
+
+| Status | Body                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------ |
+| `200`  | `{ "status": "ok", "services": { "postgres": "up", "redis": "up" } }`                            |
+| `503`  | `{ "status": "degraded", "services": { "postgres": "up", "redis": "down" } }` (any service down) |
+
+## Planned
+
+- `POST /v1/otlp/v1/traces`: OpenTelemetry (GenAI semantic conventions) mapped to the span model. Planned (week 7).

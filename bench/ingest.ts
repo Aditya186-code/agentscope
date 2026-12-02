@@ -10,7 +10,15 @@
  * Needs `pnpm dev` (ingest + worker) running. Uses a throwaway "bench" org that
  * is deleted at the end, so your projects never see bench data.
  */
-import { createApiKey, createDb, organizations, projects, spans } from "@agentscope/db";
+import {
+  createApiKey,
+  createClickHouse,
+  createDb,
+  organizations,
+  projects,
+  spanStoreKind,
+  spans,
+} from "@agentscope/db";
 import { createIngestQueue } from "@agentscope/queue";
 import autocannon from "autocannon";
 import { count, eq } from "drizzle-orm";
@@ -71,8 +79,21 @@ function body() {
   return JSON.stringify({ batch });
 }
 
-const spanCount = async () =>
-  (await db.select({ c: count() }).from(spans).where(eq(spans.projectId, project.id)))[0]?.c ?? 0;
+const ch =
+  spanStoreKind() === "clickhouse" ? createClickHouse(process.env.CLICKHOUSE_URL as string) : null;
+const spanCount = async () => {
+  if (!ch)
+    return (
+      (await db.select({ c: count() }).from(spans).where(eq(spans.projectId, project.id)))[0]?.c ??
+      0
+    );
+  const rs = await ch.query({
+    query: "SELECT uniqExact(span_id) AS c FROM spans WHERE project_id = {p:String}",
+    query_params: { p: project.id },
+    format: "JSONEachRow",
+  });
+  return Number((await rs.json<{ c: number }>())[0]?.c ?? 0);
+};
 
 const run = (opts: { duration: number; connections: number; overallRate?: number }) =>
   autocannon({
@@ -90,7 +111,9 @@ const backlog = async () => {
 };
 
 try {
-  console.log(`ingest bench → ${INGEST} (${SPANS_PER_REQUEST} spans/request)\n`);
+  console.log(
+    `ingest bench → ${INGEST} (${SPANS_PER_REQUEST} spans/request, store: ${spanStoreKind()})\n`,
+  );
 
   // Warm up (JIT, key cache, BullMQ scripts) so phase 1 measures steady state.
   await run({ duration: 2, connections: 4 });
@@ -129,6 +152,14 @@ try {
   process.exitCode = pass ? 0 : 1;
 } finally {
   await db.delete(organizations).where(eq(organizations.id, org.id)); // cascades to project, key, spans
+  if (ch) {
+    for (const table of ["spans", "traces"])
+      await ch.command({
+        query: `DELETE FROM ${table} WHERE project_id = {p:String}`,
+        query_params: { p: project.id },
+      });
+    await ch.close();
+  }
   await queue.close();
   await client.end();
 }

@@ -34,7 +34,7 @@ Ports 5433/6380 (not the defaults) because a local Postgres/Redis already uses 5
 
 ## Testing everything locally
 
-**1. Automated tests** (`pnpm infra:up` first — db tests run against a separate `agentscope_test` database, created and migrated automatically)
+**1. Automated tests** (`pnpm infra:up` first — db tests run against separate `agentscope_test` databases in Postgres and ClickHouse, created and migrated automatically; every SpanStore test runs against both)
 
 ```bash
 pnpm test                               # all packages
@@ -87,7 +87,7 @@ docker compose exec redis redis-cli                # Redis shell
 
 | Command                           | Does                                                        |
 | --------------------------------- | ----------------------------------------------------------- |
-| `pnpm infra:up` / `infra:down`    | start/stop containers (data persists)                       |
+| `pnpm infra:up` / `infra:down`    | start/stop Postgres, Redis, ClickHouse (data persists)      |
 | `pnpm infra:reset`                | wipe all local data and restart (then `pnpm run bootstrap`) |
 | `pnpm db:generate` / `db:migrate` | create / apply migrations after schema changes              |
 | `pnpm infra:logs`                 | follow container logs                                       |

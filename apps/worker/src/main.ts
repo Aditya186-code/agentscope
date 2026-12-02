@@ -1,4 +1,11 @@
-import { createDb, PostgresSpanStore } from "@agentscope/db";
+import {
+  createClickHouse,
+  createDb,
+  createSpanStore,
+  projects,
+  purgeDeletedProjects,
+  spanStoreKind,
+} from "@agentscope/db";
 import { INGEST_QUEUE, type IngestJob, workerConnection } from "@agentscope/queue";
 import { UnrecoverableError, Worker } from "bullmq";
 import { createBatcher } from "./process.ts";
@@ -9,7 +16,7 @@ if (!DATABASE_URL || !REDIS_URL) {
 }
 
 const { db, client: sql } = createDb(DATABASE_URL, { max: 10 });
-const batcher = createBatcher(new PostgresSpanStore(db));
+const batcher = createBatcher(createSpanStore(db));
 
 // High concurrency is cheap here: jobs mostly wait in the batcher for a shared write.
 const worker = new Worker<IngestJob>(
@@ -48,7 +55,22 @@ setInterval(() => {
   done = spans = maxLag = 0;
 }, 10_000).unref();
 
-console.log(`worker consuming "${INGEST_QUEUE}" (concurrency ${WORKER_CONCURRENCY})`);
+// Deleted projects: remove their spans from ClickHouse (no FK cascade there).
+if (spanStoreKind() === "clickhouse") {
+  const ch = createClickHouse(process.env.CLICKHOUSE_URL as string);
+  const purge = () =>
+    purgeDeletedProjects(ch, async () =>
+      (await db.select({ id: projects.id }).from(projects)).map((p) => p.id),
+    )
+      .then((gone) => gone.length && console.log(`purged spans of ${gone.length} deleted projects`))
+      .catch((err) => console.warn("purge failed", err));
+  setTimeout(purge, 5_000).unref();
+  setInterval(purge, 60 * 60_000).unref();
+}
+
+console.log(
+  `worker consuming "${INGEST_QUEUE}" → ${spanStoreKind()} (concurrency ${WORKER_CONCURRENCY})`,
+);
 
 const shutdown = async () => {
   await worker.close();

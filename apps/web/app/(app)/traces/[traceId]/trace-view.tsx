@@ -127,7 +127,12 @@ export function TraceView({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input,textarea"))
+      if (
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        (e.target as HTMLElement).closest("input,textarea,select")
+      )
         return;
       const i = rows.findIndex((r) => r.span.id === selectedId);
       const move = (d: number) => {

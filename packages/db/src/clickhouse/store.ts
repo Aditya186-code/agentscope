@@ -1,0 +1,380 @@
+import type { IngestEvent } from "@agentscope/schema";
+import type { ClickHouseClient } from "@clickhouse/client";
+import { mergeEvents } from "../merge.ts";
+import type { SpanInsert, SpanRow } from "../schema.ts";
+import {
+  decodeCursor,
+  fillBuckets,
+  type ListTracesOptions,
+  type Overview,
+  type OverviewOptions,
+  type SpanStore,
+  type SpanSummary,
+  type TraceFacets,
+  type TraceListPage,
+  type TraceSummary,
+} from "../span-store.ts";
+
+/** Plain-text start of a span input, for the trace list and search. */
+export function previewText(input: unknown, max = 500): string | null {
+  if (input == null) return null;
+  let text: string;
+  if (typeof input === "string") text = input;
+  else if (typeof input === "object" && !Array.isArray(input)) {
+    const vals = Object.values(input as Record<string, unknown>);
+    text = vals.length === 1 && typeof vals[0] === "string" ? vals[0] : JSON.stringify(input);
+  } else text = JSON.stringify(input);
+  return text.slice(0, max);
+}
+
+const toCh = (d: Date | null | undefined) =>
+  d ? d.toISOString().replace("T", " ").replace("Z", "") : null;
+const fromCh = (s: string | null) => (s ? new Date(`${s.replace(" ", "T")}Z`) : null);
+const json = (v: unknown) => (v === undefined || v === null ? null : JSON.stringify(v));
+const parse = (s: string | null): unknown => {
+  if (s == null) return null;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return s;
+  }
+};
+
+function toRow(r: SpanInsert, now: string) {
+  return {
+    project_id: r.projectId,
+    trace_id: r.traceId,
+    span_id: r.id,
+    parent_id: r.parentId ?? null,
+    name: r.name ?? null,
+    type: r.type ?? null,
+    status: r.status ?? null,
+    error_message: r.errorMessage ?? null,
+    start_time: toCh(r.startTime as Date | undefined),
+    end_time: toCh(r.endTime as Date | undefined),
+    input: json(r.input),
+    input_preview: r.startTime ? previewText(r.input) : null,
+    output: json(r.output),
+    model: r.model ?? null,
+    provider: r.provider ?? null,
+    prompt_tokens: r.promptTokens ?? null,
+    completion_tokens: r.completionTokens ?? null,
+    cache_read_tokens: r.cacheReadTokens ?? null,
+    cache_write_tokens: r.cacheWriteTokens ?? null,
+    cost_usd: r.costUsd == null ? null : Number(r.costUsd),
+    session_id: r.sessionId ?? null,
+    user_id: r.userId ?? null,
+    tags: r.tags ?? [],
+    attributes: r.attributes && Object.keys(r.attributes).length ? json(r.attributes) : null,
+    created_at: now,
+  };
+}
+
+/** Collapses not-yet-merged parts: one row per span. */
+const SPAN_COLUMNS = `
+  span_id, anyLast(parent_id) AS parent_id, anyLast(name) AS name,
+  anyLast(type) AS type, anyLast(status) AS status, anyLast(error_message) AS error_message,
+  anyLast(start_time) AS start_time, anyLast(end_time) AS end_time, anyLast(model) AS model,
+  anyLast(provider) AS provider, anyLast(prompt_tokens) AS prompt_tokens,
+  anyLast(completion_tokens) AS completion_tokens, anyLast(cache_read_tokens) AS cache_read_tokens,
+  anyLast(cache_write_tokens) AS cache_write_tokens, anyLast(cost_usd) AS cost_usd,
+  anyLast(session_id) AS session_id, anyLast(user_id) AS user_id,
+  groupUniqArrayArray(tags) AS tags, anyLast(attributes) AS attributes, min(created_at) AS created_at`;
+
+interface ChSpan {
+  span_id: string;
+  trace_id: string;
+  parent_id: string | null;
+  name: string | null;
+  type: string | null;
+  status: string | null;
+  error_message: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  model: string | null;
+  provider: string | null;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  cache_read_tokens: number | null;
+  cache_write_tokens: number | null;
+  cost_usd: number | null;
+  session_id: string | null;
+  user_id: string | null;
+  tags: string[];
+  attributes: string | null;
+  created_at: string;
+  input?: string | null;
+  output?: string | null;
+}
+
+function toSummary(projectId: string, r: ChSpan): SpanSummary {
+  return {
+    projectId,
+    id: r.span_id,
+    traceId: r.trace_id,
+    parentId: r.parent_id,
+    name: r.name,
+    type: r.type as SpanSummary["type"],
+    status: r.status as SpanSummary["status"],
+    errorMessage: r.error_message,
+    startTime: fromCh(r.start_time),
+    endTime: fromCh(r.end_time),
+    model: r.model,
+    provider: r.provider,
+    promptTokens: r.prompt_tokens,
+    completionTokens: r.completion_tokens,
+    cacheReadTokens: r.cache_read_tokens,
+    cacheWriteTokens: r.cache_write_tokens,
+    costUsd: r.cost_usd == null ? null : r.cost_usd.toFixed(8),
+    sessionId: r.session_id,
+    userId: r.user_id,
+    tags: r.tags.length ? r.tags : null,
+    attributes: parse(r.attributes) as Record<string, string> | null,
+    createdAt: fromCh(r.created_at) ?? new Date(0),
+  };
+}
+
+const byStart = (a: SpanSummary, b: SpanSummary) =>
+  (a.startTime?.getTime() ?? Number.POSITIVE_INFINITY) -
+    (b.startTime?.getTime() ?? Number.POSITIVE_INFINITY) ||
+  (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** Per-trace rollup from `traces` (one GROUP BY: parts may not be merged yet). */
+const TRACE_ROLLUP = `
+  SELECT trace_id,
+    anyLast(root_span_id) AS root_span_id, anyLast(name) AS name,
+    anyLast(input_preview) AS input_preview, min(start_time) AS start_time,
+    max(end_time) AS end_time, anyLast(user_id) AS user_id,
+    groupUniqArrayArray(tags) AS tags, groupUniqArrayArray(models) AS models,
+    max(has_error) AS has_error, uniqExactMerge(span_ids) AS span_count,
+    sum(total_tokens) AS total_tokens, sum(cost_usd) AS cost_usd
+  FROM traces
+  WHERE project_id = {projectId:String}
+  GROUP BY trace_id`;
+
+export class ClickHouseSpanStore implements SpanStore {
+  constructor(private readonly ch: ClickHouseClient) {}
+
+  async writeEvents(projectId: string, events: IngestEvent[]): Promise<number> {
+    const rows = mergeEvents(projectId, events);
+    if (rows.length === 0) return 0;
+    const now = toCh(new Date());
+    await this.ch.insert({
+      table: "spans",
+      values: rows.map((r) => toRow(r, now as string)),
+      format: "JSONEachRow",
+      clickhouse_settings: { date_time_input_format: "best_effort" },
+    });
+    return rows.length;
+  }
+
+  private async spans(projectId: string, traceId: string, spanId?: string, payloads = false) {
+    const rs = await this.ch.query({
+      query: `SELECT ${SPAN_COLUMNS}
+        ${payloads ? ", anyLast(input) AS input, anyLast(output) AS output" : ""}
+        FROM spans
+        WHERE project_id = {projectId:String} AND trace_id = {traceId:String}
+        ${spanId ? "AND span_id = {spanId:String}" : ""}
+        GROUP BY span_id`,
+      query_params: { projectId, traceId, spanId },
+      format: "JSONEachRow",
+    });
+    // trace_id isn't selected (an alias would shadow the WHERE column); it's the param.
+    return (await rs.json<Omit<ChSpan, "trace_id">>()).map((r) => ({ ...r, trace_id: traceId }));
+  }
+
+  async getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]> {
+    return (await this.spans(projectId, traceId)).map((r) => toSummary(projectId, r)).sort(byStart);
+  }
+
+  async getTrace(projectId: string, traceId: string): Promise<SpanRow[]> {
+    const rows = await this.spans(projectId, traceId, undefined, true);
+    return rows
+      .map((r) => ({
+        ...toSummary(projectId, r),
+        input: parse(r.input ?? null),
+        output: parse(r.output ?? null),
+      }))
+      .sort(byStart);
+  }
+
+  async getSpan(projectId: string, traceId: string, spanId: string): Promise<SpanRow | null> {
+    const [r] = await this.spans(projectId, traceId, spanId, true);
+    return r
+      ? {
+          ...toSummary(projectId, r),
+          input: parse(r.input ?? null),
+          output: parse(r.output ?? null),
+        }
+      : null;
+  }
+
+  async listTraces(projectId: string, opts: ListTracesOptions = {}): Promise<TraceListPage> {
+    const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+    const cursor = decodeCursor(opts.cursor);
+    const f = opts.filters ?? {};
+    const having = ["start_time IS NOT NULL", "root_span_id IS NOT NULL"];
+    const params: Record<string, unknown> = { projectId, limit: limit + 1 };
+    if (f.q?.trim()) {
+      params.q = f.q.trim();
+      having.push(
+        "(positionCaseInsensitiveUTF8(ifNull(name, ''), {q:String}) > 0 OR positionCaseInsensitiveUTF8(ifNull(input_preview, ''), {q:String}) > 0)",
+      );
+    }
+    /** Adds one HAVING condition with its bound parameter. */
+    const where = (cond: string, key: string, value: unknown) => {
+      params[key] = value;
+      having.push(cond);
+    };
+    if (f.name) where("name = {name:String}", "name", f.name);
+    if (f.userId) where("user_id = {userId:String}", "userId", f.userId);
+    if (f.tag) where("has(tags, {tag:String})", "tag", f.tag);
+    if (f.model) where("has(models, {model:String})", "model", f.model);
+    if (f.since) where("start_time >= {since:DateTime64(3)}", "since", toCh(f.since));
+    if (f.minDurationMs != null)
+      where(
+        "dateDiff('millisecond', start_time, end_time) >= {minDur:Int64}",
+        "minDur",
+        f.minDurationMs,
+      );
+    if (f.status === "error") having.push("has_error = 1");
+    if (f.status === "ok") having.push("has_error = 0");
+    if (f.minCostUsd != null) where("cost_usd >= {minCost:Float64}", "minCost", f.minCostUsd);
+    if (cursor) {
+      params.cTime = toCh(cursor[0]);
+      params.cId = cursor[1];
+      having.push("(start_time, root_span_id) < ({cTime:DateTime64(3)}, {cId:String})");
+    }
+    const rs = await this.ch.query({
+      query: `${TRACE_ROLLUP} HAVING ${having.join(" AND ")}
+        ORDER BY start_time DESC, root_span_id DESC LIMIT {limit:UInt32}`,
+      query_params: params,
+      format: "JSONEachRow",
+    });
+    const rows = await rs.json<{
+      trace_id: string;
+      root_span_id: string;
+      name: string | null;
+      input_preview: string | null;
+      start_time: string;
+      end_time: string | null;
+      user_id: string | null;
+      tags: string[];
+      has_error: number;
+      span_count: string | number;
+      total_tokens: string | number;
+      cost_usd: number;
+    }>();
+    const page = rows.slice(0, limit);
+    const traces: TraceSummary[] = page.map((r) => {
+      const start = fromCh(r.start_time);
+      const end = fromCh(r.end_time);
+      return {
+        traceId: r.trace_id,
+        rootSpanId: r.root_span_id,
+        name: r.name,
+        input: r.input_preview,
+        status: r.has_error ? "error" : "ok",
+        startTime: start,
+        durationMs: start && end ? end.getTime() - start.getTime() : null,
+        spanCount: Number(r.span_count),
+        totalTokens: Number(r.total_tokens),
+        costUsd: r.cost_usd > 0 ? r.cost_usd : null,
+        userId: r.user_id,
+        tags: r.tags.length ? r.tags : null,
+      };
+    });
+    const last = page.at(-1);
+    const nextCursor =
+      rows.length > limit && last
+        ? `${fromCh(last.start_time)?.toISOString()}|${last.root_span_id}`
+        : null;
+    return { traces, nextCursor };
+  }
+
+  async getTraceFacets(projectId: string): Promise<TraceFacets> {
+    const rs = await this.ch.query({
+      query: `SELECT
+          arraySlice(arraySort(groupUniqArrayIf(name, name IS NOT NULL)), 1, 100) AS names,
+          arraySlice(arraySort(groupUniqArrayArray(models)), 1, 100) AS models,
+          arraySlice(arraySort(groupUniqArrayArray(tags)), 1, 100) AS tags
+        FROM (${TRACE_ROLLUP} HAVING start_time >= now64(3) - INTERVAL 30 DAY)`,
+      query_params: { projectId },
+      format: "JSONEachRow",
+    });
+    const [r] = await rs.json<TraceFacets>();
+    return r ?? { names: [], models: [], tags: [] };
+  }
+
+  async getOverview(projectId: string, opts: OverviewOptions): Promise<Overview> {
+    const params = { projectId, since: toCh(opts.since), bucket: opts.bucketSeconds };
+    const inner = `${TRACE_ROLLUP} HAVING start_time >= {since:DateTime64(3)} AND root_span_id IS NOT NULL`;
+    const [buckets, totals] = await Promise.all([
+      this.ch
+        .query({
+          query: `SELECT toUnixTimestamp(toStartOfInterval(start_time, INTERVAL {bucket:UInt32} SECOND)) AS t,
+              count() AS traces, countIf(has_error = 1) AS errors,
+              quantileIf(0.5)(dateDiff('millisecond', start_time, end_time), end_time IS NOT NULL) AS p50,
+              quantileIf(0.95)(dateDiff('millisecond', start_time, end_time), end_time IS NOT NULL) AS p95,
+              sum(cost_usd) AS cost, sum(total_tokens) AS tokens
+            FROM (${inner}) GROUP BY t ORDER BY t`,
+          query_params: params,
+          format: "JSONEachRow",
+        })
+        .then((r) => r.json<Record<string, number | string>>()),
+      this.ch
+        .query({
+          query: `SELECT count() AS traces, countIf(has_error = 1) AS errors,
+              quantileIf(0.5)(dateDiff('millisecond', start_time, end_time), end_time IS NOT NULL) AS p50,
+              quantileIf(0.95)(dateDiff('millisecond', start_time, end_time), end_time IS NOT NULL) AS p95,
+              sum(cost_usd) AS cost, sum(total_tokens) AS tokens
+            FROM (${inner})`,
+          query_params: params,
+          format: "JSONEachRow",
+        })
+        .then((r) => r.json<Record<string, number | string>>()),
+    ]);
+    const num = (v: unknown) => (v == null || Number.isNaN(Number(v)) ? null : Number(v));
+    const point = (r: Record<string, number | string> | undefined) => ({
+      traces: Number(r?.traces ?? 0),
+      errors: Number(r?.errors ?? 0),
+      p50Ms: r && Number(r.traces) > 0 ? num(r.p50) : null,
+      p95Ms: r && Number(r.traces) > 0 ? num(r.p95) : null,
+      costUsd: Number(r?.cost ?? 0),
+      tokens: Number(r?.tokens ?? 0),
+    });
+    return {
+      buckets: fillBuckets(
+        opts,
+        buckets.map((b) => ({ t: new Date(Number(b.t) * 1000), ...point(b) })),
+      ),
+      totals: point(totals[0]),
+    };
+  }
+}
+
+/**
+ * Deletes ClickHouse rows of projects that no longer exist in Postgres
+ * (ClickHouse has no foreign keys, so project/org deletion can't cascade).
+ * The worker runs this hourly. Returns the purged project ids.
+ */
+export async function purgeDeletedProjects(
+  ch: ClickHouseClient,
+  existingProjectIds: () => Promise<string[]>,
+): Promise<string[]> {
+  const rs = await ch.query({
+    query: "SELECT DISTINCT project_id FROM traces",
+    format: "JSONEachRow",
+  });
+  const inCh = (await rs.json<{ project_id: string }>()).map((r) => r.project_id);
+  if (inCh.length === 0) return [];
+  const keep = new Set(await existingProjectIds());
+  const gone = inCh.filter((p) => !keep.has(p));
+  for (const table of ["spans", "traces"])
+    if (gone.length)
+      await ch.command({
+        query: `DELETE FROM ${table} WHERE project_id IN {ids:Array(String)}`,
+        query_params: { ids: gone },
+      });
+  return gone;
+}

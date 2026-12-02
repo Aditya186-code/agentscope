@@ -35,10 +35,10 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 
 ## Week 3 — Scale: queue + ClickHouse
 
-- [ ] Ingest → BullMQ → worker; ingest returns 202 instantly
-- [ ] ClickHouse `spans` table + `traces` materialized view; `ClickHouseSpanStore`
-- [ ] Filters & search: status, model, tag, cost/latency range, full-text on name
-- [ ] Load test script (autocannon) — target 1k spans/sec (first baseline already in week 1 day 5)
+- [x] Ingest → BullMQ → worker; ingest returns 202 instantly (worker micro-batches writes)
+- [x] ClickHouse `spans` table + `traces` materialized view; `ClickHouseSpanStore` (same test suite as Postgres)
+- [x] Filters & search: status, model, tag, cost/latency range, full-text on name (both stores)
+- [x] Load test script (`pnpm bench:ingest`): p99 7–11 ms at 2k spans/s; 55k spans/s accepted; 24k spans/s stored
 - [ ] Project overview page: volume, error rate, p50/p95 latency, cost over time
 - **Demo:** load test runs while dashboard stays fast; charts update
 

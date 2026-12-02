@@ -1,12 +1,14 @@
 import type { IngestEvent } from "@agentscope/schema";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { TEST_DATABASE_URL } from "../test/env.ts";
+import { TEST_CLICKHOUSE_URL, TEST_DATABASE_URL } from "../test/env.ts";
+import { makeStores } from "../test/stores.ts";
+import { createClickHouse } from "./clickhouse/client.ts";
+import { ClickHouseSpanStore, purgeDeletedProjects } from "./clickhouse/store.ts";
 import { createDb } from "./client.ts";
 import { organizations, projects } from "./schema.ts";
-import { PostgresSpanStore } from "./span-store.ts";
 
 const { db, client } = createDb(TEST_DATABASE_URL, { max: 2 });
-const store = new PostgresSpanStore(db);
+const { stores, close } = makeStores(db);
 let projectId: string;
 
 beforeAll(async () => {
@@ -23,112 +25,268 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await close();
   await client.end();
 });
 
 const t = (s: number) => `2026-12-02T10:00:0${s}.000Z`;
 
-describe("PostgresSpanStore", () => {
-  it("writes a nested trace and reads it back in start order", async () => {
-    const events: IngestEvent[] = [
-      {
-        type: "span-start",
-        span: {
-          id: "root",
-          traceId: "tr1",
-          parentId: null,
-          name: "agent",
-          type: "agent",
-          startTime: t(0),
-          input: { q: "hi" },
-          tags: ["prod"],
-          attributes: {},
-        },
-      },
-      {
-        type: "span-start",
-        span: {
-          id: "llm1",
-          traceId: "tr1",
-          parentId: "root",
-          name: "plan",
-          type: "llm",
-          startTime: t(1),
-          model: "claude-sonnet-5-5",
-          tags: [],
-          attributes: {},
-        },
-      },
-      {
-        type: "span-end",
-        span: {
-          id: "llm1",
-          traceId: "tr1",
-          endTime: t(2),
-          status: "ok",
-          usage: {
-            promptTokens: 100,
-            completionTokens: 20,
-            cacheReadTokens: 0,
-            cacheWriteTokens: 0,
+describe.each(stores)("%s span store", (_kind, store) => {
+  describe("writes", () => {
+    it("writes a nested trace and reads it back in start order", async () => {
+      const events: IngestEvent[] = [
+        {
+          type: "span-start",
+          span: {
+            id: "root",
+            traceId: "tr1",
+            parentId: null,
+            name: "agent",
+            type: "agent",
+            startTime: t(0),
+            input: { q: "hi" },
+            tags: ["prod"],
+            attributes: {},
           },
         },
-      },
-      {
-        type: "span-end",
-        span: { id: "root", traceId: "tr1", endTime: t(3), status: "ok", output: "bye" },
-      },
-    ];
-    expect(await store.writeEvents(projectId, events)).toBe(2);
+        {
+          type: "span-start",
+          span: {
+            id: "llm1",
+            traceId: "tr1",
+            parentId: "root",
+            name: "plan",
+            type: "llm",
+            startTime: t(1),
+            model: "claude-sonnet-5-5",
+            tags: [],
+            attributes: {},
+          },
+        },
+        {
+          type: "span-end",
+          span: {
+            id: "llm1",
+            traceId: "tr1",
+            endTime: t(2),
+            status: "ok",
+            usage: {
+              promptTokens: 100,
+              completionTokens: 20,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+            },
+          },
+        },
+        {
+          type: "span-end",
+          span: { id: "root", traceId: "tr1", endTime: t(3), status: "ok", output: "bye" },
+        },
+      ];
+      expect(await store.writeEvents(projectId, events)).toBe(2);
 
-    const trace = await store.getTrace(projectId, "tr1");
-    expect(trace.map((s) => s.id)).toEqual(["root", "llm1"]);
-    expect(trace[0]).toMatchObject({
-      input: { q: "hi" },
-      output: "bye",
-      tags: ["prod"],
-      status: "ok",
+      const trace = await store.getTrace(projectId, "tr1");
+      expect(trace.map((s) => s.id)).toEqual(["root", "llm1"]);
+      expect(trace[0]).toMatchObject({
+        input: { q: "hi" },
+        output: "bye",
+        tags: ["prod"],
+        status: "ok",
+      });
+      expect(trace[1]).toMatchObject({
+        parentId: "root",
+        model: "claude-sonnet-5-5",
+        promptTokens: 100,
+      });
     });
-    expect(trace[1]).toMatchObject({
-      parentId: "root",
-      model: "claude-sonnet-5-5",
-      promptTokens: 100,
-    });
-  });
 
-  it("merges an end event that arrives in a later batch (and before its start)", async () => {
-    await store.writeEvents(projectId, [
-      {
-        type: "span-end",
-        span: { id: "late", traceId: "tr2", endTime: t(5), status: "error", errorMessage: "boom" },
-      },
-    ]);
-    await store.writeEvents(projectId, [
-      {
+    it("merges an end event that arrives in a later batch (and before its start)", async () => {
+      await store.writeEvents(projectId, [
+        {
+          type: "span-end",
+          span: {
+            id: "late",
+            traceId: "tr2",
+            endTime: t(5),
+            status: "error",
+            errorMessage: "boom",
+          },
+        },
+      ]);
+      await store.writeEvents(projectId, [
+        {
+          type: "span-start",
+          span: {
+            id: "late",
+            traceId: "tr2",
+            parentId: null,
+            name: "tool",
+            type: "tool",
+            startTime: t(4),
+            tags: [],
+            attributes: {},
+          },
+        },
+      ]);
+      const [span] = await store.getTrace(projectId, "tr2");
+      expect(span).toMatchObject({ name: "tool", status: "error", errorMessage: "boom" });
+    });
+
+    it("is idempotent when the same batch is retried", async () => {
+      const batch: IngestEvent[] = [
+        {
+          type: "span-start",
+          span: {
+            id: "dup",
+            traceId: "tr3",
+            parentId: null,
+            name: "x",
+            type: "custom",
+            startTime: t(0),
+            tags: [],
+            attributes: {},
+          },
+        },
+      ];
+      await store.writeEvents(projectId, batch);
+      await store.writeEvents(projectId, batch);
+      expect(await store.getTrace(projectId, "tr3")).toHaveLength(1);
+    });
+
+    it("writes batches larger than one statement allows (chunked)", async () => {
+      const big: IngestEvent[] = Array.from({ length: 2500 }, (_, i) => ({
         type: "span-start",
         span: {
-          id: "late",
-          traceId: "tr2",
-          parentId: null,
-          name: "tool",
-          type: "tool",
-          startTime: t(4),
+          id: `big-${i}`,
+          traceId: "tr-big",
+          parentId: i ? "big-0" : null,
+          name: "s",
+          type: "custom",
+          startTime: t(0),
           tags: [],
           attributes: {},
         },
-      },
-    ]);
-    const [span] = await store.getTrace(projectId, "tr2");
-    expect(span).toMatchObject({ name: "tool", status: "error", errorMessage: "boom" });
+      }));
+      expect(await store.writeEvents(projectId, big)).toBe(2500);
+      expect(await store.getTraceSpans(projectId, "tr-big")).toHaveLength(2500);
+    });
+
+    it("keeps projects isolated", async () => {
+      expect(await store.getTrace(crypto.randomUUID(), "tr1")).toEqual([]);
+    });
   });
 
-  it("is idempotent when the same batch is retried", async () => {
-    const batch: IngestEvent[] = [
+  describe("trace queries", () => {
+    let pid: string;
+    beforeAll(async () => {
+      const [org] = await db
+        .insert(organizations)
+        .values({ name: "q", slug: `q-${crypto.randomUUID()}` })
+        .returning();
+      if (!org) throw new Error("org");
+      const [project] = await db
+        .insert(projects)
+        .values({ orgId: org.id, name: "q", slug: "q" })
+        .returning();
+      if (!project) throw new Error("project");
+      pid = project.id;
+      const ev = (trace: string, sec: number, err = false): IngestEvent[] => [
+        {
+          type: "span-start",
+          span: {
+            id: `${trace}-root`,
+            traceId: trace,
+            parentId: null,
+            name: "agent",
+            type: "agent",
+            startTime: `2026-12-02T10:00:${String(sec).padStart(2, "0")}.000Z`,
+            input: { q: trace },
+            tags: [],
+            attributes: {},
+          },
+        },
+        {
+          type: "span-start",
+          span: {
+            id: `${trace}-llm`,
+            traceId: trace,
+            parentId: `${trace}-root`,
+            name: "llm",
+            type: "llm",
+            startTime: `2026-12-02T10:00:${String(sec).padStart(2, "0")}.100Z`,
+            model: "claude-opus-5-5",
+            input: { big: "payload" },
+            tags: [],
+            attributes: {},
+          },
+        },
+        {
+          type: "span-end",
+          span: {
+            id: `${trace}-llm`,
+            traceId: trace,
+            model: "claude-opus-5-5",
+            endTime: `2026-12-02T10:00:${String(sec).padStart(2, "0")}.500Z`,
+            status: err ? "error" : "ok",
+            usage: {
+              promptTokens: 1000,
+              completionTokens: 100,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+            },
+          },
+        },
+        {
+          type: "span-end",
+          span: {
+            id: `${trace}-root`,
+            traceId: trace,
+            endTime: `2026-12-02T10:00:${String(sec + 1).padStart(2, "0")}.000Z`,
+            status: "ok",
+          },
+        },
+      ];
+      await store.writeEvents(pid, [...ev("t1", 10), ...ev("t2", 20, true), ...ev("t3", 30)]);
+    });
+
+    it("lists traces newest first with totals, and paginates", async () => {
+      const first = await store.listTraces(pid, { limit: 2 });
+      expect(first.traces.map((t) => t.traceId)).toEqual(["t3", "t2"]);
+      expect(first.traces[0]).toMatchObject({
+        spanCount: 2,
+        totalTokens: 1100,
+        durationMs: 1000,
+        status: "ok",
+      });
+      expect(first.traces[0]?.costUsd).toBeCloseTo(0.006);
+      expect(first.traces[1]?.status).toBe("error"); // child error bubbles up
+      const second = await store.listTraces(pid, { limit: 2, cursor: first.nextCursor });
+      expect(second.traces.map((t) => t.traceId)).toEqual(["t1"]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("returns the span tree without payloads, and one span with payloads", async () => {
+      const tree = await store.getTraceSpans(pid, "t1");
+      expect(tree.map((s) => s.id)).toEqual(["t1-root", "t1-llm"]);
+      expect(tree[0]).not.toHaveProperty("input");
+      const span = await store.getSpan(pid, "t1", "t1-llm");
+      expect(span?.input).toEqual({ big: "payload" });
+      expect(await store.getSpan(pid, "t1", "nope")).toBeNull();
+    });
+  });
+});
+
+describe("purgeDeletedProjects (clickhouse)", () => {
+  it("removes rows of projects missing from Postgres, keeps the rest", async () => {
+    const ch = createClickHouse(TEST_CLICKHOUSE_URL);
+    const chStore = new ClickHouseSpanStore(ch);
+    const gone = `gone-${crypto.randomUUID()}`;
+    const ev = (id: string): IngestEvent[] => [
       {
         type: "span-start",
         span: {
-          id: "dup",
-          traceId: "tr3",
+          id,
+          traceId: id,
           parentId: null,
           name: "x",
           type: "custom",
@@ -138,129 +296,18 @@ describe("PostgresSpanStore", () => {
         },
       },
     ];
-    await store.writeEvents(projectId, batch);
-    await store.writeEvents(projectId, batch);
-    expect(await store.getTrace(projectId, "tr3")).toHaveLength(1);
-  });
-
-  it("writes batches larger than one statement allows (chunked)", async () => {
-    const big: IngestEvent[] = Array.from({ length: 2500 }, (_, i) => ({
-      type: "span-start",
-      span: {
-        id: `big-${i}`,
-        traceId: "tr-big",
-        parentId: i ? "big-0" : null,
-        name: "s",
-        type: "custom",
-        startTime: t(0),
-        tags: [],
-        attributes: {},
-      },
-    }));
-    expect(await store.writeEvents(projectId, big)).toBe(2500);
-    expect(await store.getTraceSpans(projectId, "tr-big")).toHaveLength(2500);
-  });
-
-  it("keeps projects isolated", async () => {
-    expect(await store.getTrace(crypto.randomUUID(), "tr1")).toEqual([]);
-  });
-});
-
-describe("trace queries", () => {
-  let pid: string;
-  beforeAll(async () => {
-    const [org] = await db
-      .insert(organizations)
-      .values({ name: "q", slug: `q-${crypto.randomUUID()}` })
-      .returning();
-    if (!org) throw new Error("org");
-    const [project] = await db
-      .insert(projects)
-      .values({ orgId: org.id, name: "q", slug: "q" })
-      .returning();
-    if (!project) throw new Error("project");
-    pid = project.id;
-    const ev = (trace: string, sec: number, err = false): IngestEvent[] => [
-      {
-        type: "span-start",
-        span: {
-          id: `${trace}-root`,
-          traceId: trace,
-          parentId: null,
-          name: "agent",
-          type: "agent",
-          startTime: `2026-12-02T10:00:${String(sec).padStart(2, "0")}.000Z`,
-          input: { q: trace },
-          tags: [],
-          attributes: {},
-        },
-      },
-      {
-        type: "span-start",
-        span: {
-          id: `${trace}-llm`,
-          traceId: trace,
-          parentId: `${trace}-root`,
-          name: "llm",
-          type: "llm",
-          startTime: `2026-12-02T10:00:${String(sec).padStart(2, "0")}.100Z`,
-          model: "claude-opus-5-5",
-          input: { big: "payload" },
-          tags: [],
-          attributes: {},
-        },
-      },
-      {
-        type: "span-end",
-        span: {
-          id: `${trace}-llm`,
-          traceId: trace,
-          model: "claude-opus-5-5",
-          endTime: `2026-12-02T10:00:${String(sec).padStart(2, "0")}.500Z`,
-          status: err ? "error" : "ok",
-          usage: {
-            promptTokens: 1000,
-            completionTokens: 100,
-            cacheReadTokens: 0,
-            cacheWriteTokens: 0,
-          },
-        },
-      },
-      {
-        type: "span-end",
-        span: {
-          id: `${trace}-root`,
-          traceId: trace,
-          endTime: `2026-12-02T10:00:${String(sec + 1).padStart(2, "0")}.000Z`,
-          status: "ok",
-        },
-      },
-    ];
-    await store.writeEvents(pid, [...ev("t1", 10), ...ev("t2", 20, true), ...ev("t3", 30)]);
-  });
-
-  it("lists traces newest first with totals, and paginates", async () => {
-    const first = await store.listTraces(pid, { limit: 2 });
-    expect(first.traces.map((t) => t.traceId)).toEqual(["t3", "t2"]);
-    expect(first.traces[0]).toMatchObject({
-      spanCount: 2,
-      totalTokens: 1100,
-      durationMs: 1000,
-      status: "ok",
-    });
-    expect(first.traces[0]?.costUsd).toBeCloseTo(0.006);
-    expect(first.traces[1]?.status).toBe("error"); // child error bubbles up
-    const second = await store.listTraces(pid, { limit: 2, cursor: first.nextCursor });
-    expect(second.traces.map((t) => t.traceId)).toEqual(["t1"]);
-    expect(second.nextCursor).toBeNull();
-  });
-
-  it("returns the span tree without payloads, and one span with payloads", async () => {
-    const tree = await store.getTraceSpans(pid, "t1");
-    expect(tree.map((s) => s.id)).toEqual(["t1-root", "t1-llm"]);
-    expect(tree[0]).not.toHaveProperty("input");
-    const span = await store.getSpan(pid, "t1", "t1-llm");
-    expect(span?.input).toEqual({ big: "payload" });
-    expect(await store.getSpan(pid, "t1", "nope")).toBeNull();
+    await chStore.writeEvents(gone, ev("g1"));
+    await chStore.writeEvents(projectId, ev("kept1"));
+    // Everything except `gone` counts as existing (other test files share this database).
+    const others = await (
+      await ch.query({ query: "SELECT DISTINCT project_id FROM traces", format: "JSONEachRow" })
+    ).json<{ project_id: string }>();
+    const purged = await purgeDeletedProjects(ch, async () =>
+      others.map((r) => r.project_id).filter((p) => p !== gone),
+    );
+    expect(purged).toEqual([gone]);
+    expect(await chStore.getTraceSpans(gone, "g1")).toHaveLength(0);
+    expect(await chStore.getTraceSpans(projectId, "kept1")).toHaveLength(1);
+    await ch.close();
   });
 });

@@ -1,0 +1,121 @@
+# Dashboard
+
+The dashboard (`apps/web`) runs at http://localhost:3000 with `pnpm dev`. Every page except `/login` needs a session; signed-out visitors are redirected to `/login`. `/` redirects to `/traces`.
+
+## Pages
+
+### Login (`/login`)
+
+One form that switches between **Sign in** and **Create account** (name, email, password of at least 8 characters). Wrong credentials show "Invalid email or password". A **Continue with GitHub** button appears when `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` are set (setup steps in `docs/SETUP.md`).
+
+On sign-up you get a workspace:
+
+- The **first** account on a local install takes over the seeded `Dev` org and its `Default` project, so existing traces and the key in `.env` keep working.
+- Every later account gets a new `<Name>'s workspace` org with a `Default` project.
+
+Sessions are cached in a cookie for 5 minutes, so most page loads don't query the sessions table.
+
+### Header
+
+Present on every signed-in page:
+
+- **Project switcher** (`Org / Project`): lists every project you can access and has **+ New project**. The choice is stored in the `as_project` cookie and checked against your memberships on every request. `Esc` or a click outside closes it.
+- **Traces** / **Settings** navigation.
+- **Search or jump to…** button: opens the `⌘K` palette.
+- Your email and **Sign out**.
+
+### Traces list (`/traces`)
+
+Newest traces first, 50 per page, with **Older traces →** / **← Newest** links (cursor pagination). Columns: status dot (red if any span in the trace failed), name and tags, input preview, span count, duration, tokens, cost, start time (relative; hover for the exact time). The whole row is clickable. The list refreshes every 5 s while the tab is visible and you're on the first page.
+
+When the project has no traces, the page shows the three setup steps (create a key, add it to your agent, run it).
+
+#### Filters
+
+| Control  | URL param | Matches                                                                                                        |
+| -------- | --------- | -------------------------------------------------------------------------------------------------------------- |
+| Search   | `q`       | trace name or input text, case-insensitive (`%` and `_` match literally); applied 250 ms after you stop typing |
+| Status   | `status`  | `ok` or `error` (a trace is an error if any span failed)                                                       |
+| Time     | `range`   | `15m`, `1h`, `24h`, `7d`, `30d` (traces started within that window)                                            |
+| Agent    | `name`    | exact root span name                                                                                           |
+| Model    | `model`   | any span in the trace used this model                                                                          |
+| Tag      | `tag`     | root span has this tag                                                                                         |
+| User     | `user`    | root span `userId`                                                                                             |
+| Cost ≥ $ | `cost`    | total trace cost in USD, e.g. `0.05`                                                                           |
+| Time ≥ s | `dur`     | root span duration in seconds, e.g. `2.5`                                                                      |
+
+The Agent, Model and Tag dropdowns are filled from the last 30 days of data. Cost, duration and user apply on `Enter` or when the field loses focus. **Clear N filters** resets everything; active filters are highlighted.
+
+All filter state lives in the URL, so reload, the back button and shared links work, and pagination keeps the filters. For example, errors in the last hour costing at least $0.05:
+
+```
+/traces?status=error&range=1h&cost=0.05
+```
+
+Invalid values (unknown status, negative numbers, `range=1y`) are ignored, never an error. If nothing matches you get "No traces match these filters" with a Clear link.
+
+### Trace detail (`/traces/[traceId]`)
+
+**Header:** trace name, error count (or "ok"), total duration, span count, total tokens, total cost, user, and the trace id.
+
+**Span tree + waterfall (left):** spans in a collapsible tree, each with a coloured bar on one shared time axis, so you can see what ran in parallel and what was slow. LLM spans are labelled with their model and show their cost. Failed spans are red. Spans whose parent is missing are shown as roots.
+
+**Inspector (right):** details for the selected span:
+
+- duration, model, tokens (with cache read/write counts), cost
+- the error message, with SDK stack frames in a collapsible "N stack frames" block
+- **Input** and **Output**. For LLM spans these are shown as a conversation (system, user, assistant, tool calls `→`, tool results `←`, thinking blocks); tick **Raw JSON** to see the stored JSON
+- **Attributes**, when the span has any
+
+Payloads are not part of the page load. The inspector fetches them from `/api/traces/:traceId/spans/:spanId` when you select a span and caches them in the browser for the session. Large payloads appear as `{ "_truncated": true, ... }` with a preview (see [ingest-api.md](ingest-api.md#limits)).
+
+The selected span is kept in the URL as `?span=<id>`, so a link opens the trace with that span selected.
+
+### Settings (`/settings`)
+
+- **API keys:** create a key with a name. The full key is shown **once**, with a Copy button and a ready-to-paste snippet (env vars with the key and ingest URL filled in, plus SDK code). Only a SHA-256 hash is stored. The table lists each key's prefix, created and last-used times, and status. **Revoke…** asks for an inline confirmation; revoked keys stay listed in grey and stop working immediately.
+- **Project:** organisation, project name, project ID and the ingest URL (`AGENTSCOPE_PUBLIC_INGEST_URL`, default `http://localhost:4000`).
+
+All changes are server actions that re-check the session and only touch the current project.
+
+### Command palette (`⌘K` / `Ctrl+K`)
+
+Opened from anywhere signed in, or from the header button. Its code loads only the first time you open it.
+
+| Group    | Commands                                                                                                             |
+| -------- | -------------------------------------------------------------------------------------------------------------------- |
+| Go to    | Traces, Settings, Create an API key                                                                                  |
+| Filters  | Show errors, Errors in the last hour, Last 24 hours, Expensive traces (≥ $0.05), Slow traces (≥ 10 s), Clear filters |
+| Projects | Switch to `<project>` for each of your other projects                                                                |
+| Account  | Sign out                                                                                                             |
+| Search   | `Search traces for "<text>"` for whatever you typed (listed last, so commands win on `Enter`)                        |
+
+Matching: every word you type must appear in the command's title, group or hidden keywords (for example "cost", "failed", "logout"). Titles that start with your text rank first.
+
+## Keyboard shortcuts
+
+Shortcuts on the list and trace pages are ignored while you're typing in a text field.
+
+| Where            | Key                            | Action                            |
+| ---------------- | ------------------------------ | --------------------------------- |
+| Anywhere         | `⌘K` / `Ctrl+K`                | open or close the command palette |
+| Traces list      | `j` / `↓`                      | next trace                        |
+| Traces list      | `k` / `↑`                      | previous trace                    |
+| Traces list      | `Enter`                        | open the highlighted trace        |
+| Traces list      | `/`                            | focus search                      |
+| Filter fields    | `Enter`                        | apply cost / duration / user      |
+| Filter fields    | `Esc`                          | leave the field                   |
+| Trace detail     | `j` / `↓`                      | next span                         |
+| Trace detail     | `k` / `↑`                      | previous span                     |
+| Trace detail     | `←` / `h`                      | collapse the selected span        |
+| Trace detail     | `→` / `l`                      | expand the selected span          |
+| Trace detail     | `Esc`                          | back to the traces list           |
+| Palette          | `↑` / `↓`, `Ctrl+P` / `Ctrl+N` | move selection                    |
+| Palette          | `Enter`                        | run the selected command          |
+| Palette          | `Esc`                          | close                             |
+| Project switcher | `Esc`                          | close                             |
+
+## Planned
+
+- Project overview page (volume, error rate, p50/p95 latency, cost over time): week 3.
+- Replay from a step and run diff: week 4. Datasets and experiments: week 5.

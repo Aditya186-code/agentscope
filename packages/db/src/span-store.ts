@@ -55,22 +55,69 @@ export interface ListTracesOptions {
 /** Span without input/output payloads — what the tree/waterfall needs. */
 export type SpanSummary = Omit<SpanRow, "input" | "output">;
 
-/** All span reads/writes go through this, so storage can move to ClickHouse later. */
+export interface OverviewOptions {
+  since: Date;
+  /** Chart resolution. */
+  bucketSeconds: number;
+  /** End of the range (default now); used to fill empty buckets. */
+  until?: Date;
+}
+
+export interface OverviewPoint {
+  traces: number;
+  errors: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  costUsd: number;
+  tokens: number;
+}
+
+export interface Overview {
+  /** One per bucket from `since` to `until`, empty buckets included. */
+  buckets: Array<OverviewPoint & { t: Date }>;
+  totals: OverviewPoint;
+}
+
+/** All span reads/writes go through this (Postgres or ClickHouse). */
 export interface SpanStore {
   writeEvents(projectId: string, events: IngestEvent[]): Promise<number>;
   getTrace(projectId: string, traceId: string): Promise<SpanRow[]>;
-  listTraces(
-    projectId: string,
-    opts?: { limit?: number; cursor?: string | null },
-  ): Promise<TraceListPage>;
+  listTraces(projectId: string, opts?: ListTracesOptions): Promise<TraceListPage>;
+  getTraceFacets(projectId: string): Promise<TraceFacets>;
   getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]>;
   getSpan(projectId: string, traceId: string, spanId: string): Promise<SpanRow | null>;
+  getOverview(projectId: string, opts: OverviewOptions): Promise<Overview>;
+}
+
+/** Puts store rows on a regular time grid so charts show gaps as zero. */
+export function fillBuckets(
+  opts: OverviewOptions,
+  rows: Array<OverviewPoint & { t: Date }>,
+): Array<OverviewPoint & { t: Date }> {
+  const step = opts.bucketSeconds * 1000;
+  const start = Math.floor(opts.since.getTime() / step) * step;
+  const end = (opts.until ?? new Date()).getTime();
+  const byT = new Map(rows.map((r) => [Math.floor(r.t.getTime() / step) * step, r]));
+  const out: Array<OverviewPoint & { t: Date }> = [];
+  for (let t = start; t <= end && out.length < 2000; t += step)
+    out.push(
+      byT.get(t) ?? {
+        t: new Date(t),
+        traces: 0,
+        errors: 0,
+        p50Ms: null,
+        p95Ms: null,
+        costUsd: 0,
+        tokens: 0,
+      },
+    );
+  return out;
 }
 
 const { input: _input, output: _output, ...summaryColumns } = getTableColumns(spans);
 
 /** Cursor = "<root start_time ISO>|<root span id>", ordered newest first. */
-function decodeCursor(cursor: string | null | undefined): [Date, string] | null {
+export function decodeCursor(cursor: string | null | undefined): [Date, string] | null {
   if (!cursor) return null;
   const i = cursor.lastIndexOf("|");
   const date = new Date(cursor.slice(0, i));
@@ -223,6 +270,57 @@ export class PostgresSpanStore implements SpanStore {
     ]);
     const vals = (rows: Iterable<{ v: string }>) => [...rows].map((r) => r.v);
     return { names: vals(names), models: vals(models), tags: vals(tags) };
+  }
+
+  async getOverview(projectId: string, opts: OverviewOptions): Promise<Overview> {
+    const since = opts.since.toISOString();
+    const traces = sql`
+      select r.start_time, extract(epoch from (r.end_time - r.start_time)) * 1000 as dur_ms,
+             a.has_error or r.status = 'error' as is_error, a.cost_usd, a.tokens
+      from spans r
+      cross join lateral (
+        select coalesce(bool_or(s.status = 'error'), false) as has_error,
+               coalesce(sum(s.cost_usd), 0) as cost_usd,
+               coalesce(sum(coalesce(s.prompt_tokens,0) + coalesce(s.completion_tokens,0)
+                 + coalesce(s.cache_read_tokens,0) + coalesce(s.cache_write_tokens,0)), 0) as tokens
+        from spans s where s.project_id = r.project_id and s.trace_id = r.trace_id
+      ) a
+      where r.project_id = ${projectId} and r.parent_id is null
+        and r.start_time >= ${since}::timestamptz`;
+    const agg = sql`count(*)::int as traces, count(*) filter (where is_error)::int as errors,
+      percentile_cont(0.5) within group (order by dur_ms) as p50,
+      percentile_cont(0.95) within group (order by dur_ms) as p95,
+      coalesce(sum(cost_usd), 0) as cost, coalesce(sum(tokens), 0) as tokens`;
+    type Row = {
+      t?: string;
+      traces: number;
+      errors: number;
+      p50: number | null;
+      p95: number | null;
+      cost: string;
+      tokens: string;
+    };
+    const [buckets, totals] = await Promise.all([
+      this.db.execute<Row>(sql`
+        select to_timestamp(floor(extract(epoch from start_time) / ${opts.bucketSeconds}) * ${opts.bucketSeconds}) as t, ${agg}
+        from (${traces}) x group by 1 order by 1`),
+      this.db.execute<Row>(sql`select ${agg} from (${traces}) x`),
+    ]);
+    const point = (r: Row | undefined): OverviewPoint => ({
+      traces: r?.traces ?? 0,
+      errors: r?.errors ?? 0,
+      p50Ms: r?.p50 == null ? null : Math.round(Number(r.p50)),
+      p95Ms: r?.p95 == null ? null : Math.round(Number(r.p95)),
+      costUsd: Number(r?.cost ?? 0),
+      tokens: Number(r?.tokens ?? 0),
+    });
+    return {
+      buckets: fillBuckets(
+        opts,
+        [...buckets].map((b) => ({ t: new Date(b.t as string), ...point(b) })),
+      ),
+      totals: point([...totals][0]),
+    };
   }
 
   getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]> {

@@ -266,7 +266,7 @@ describe("redaction", () => {
       apiKey: KEY,
       fetch,
       debug: false,
-      redact: redactKeys(["email"], { patterns: [/\b\d{16}\b/g] }),
+      redact: redactKeys(["email"], { patterns: [/\b\d{16}\b/] }),
     });
     await scope.trace(
       "login",
@@ -276,7 +276,9 @@ describe("redaction", () => {
           password: "hunter2",
           headers: { Authorization: "Bearer x", "x-api-key": "k" },
           max_tokens: 100,
-          note: "card 4242424242424242 ok",
+          token_count: 5,
+          secret_key: "s",
+          note: "card 4242424242424242 ok, 4111111111111111",
         },
       },
       async () => ({ access_token: "t", ok: true }),
@@ -287,7 +289,9 @@ describe("redaction", () => {
       password: "[redacted]",
       headers: { Authorization: "[redacted]", "x-api-key": "[redacted]" },
       max_tokens: 100,
-      note: "card [redacted] ok",
+      token_count: 5,
+      secret_key: "[redacted]",
+      note: "card [redacted] ok, [redacted]",
     });
     expect(ends(batches.flat())[0]?.output).toEqual({ access_token: "[redacted]", ok: true });
   });
