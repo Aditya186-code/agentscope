@@ -11,8 +11,10 @@
   },
   "dependencies": {
     "@agentscope/db": "workspace:*",
+    "@agentscope/queue": "workspace:*",
     "@agentscope/schema": "workspace:*",
     "@hono/node-server": "^2.1.11",
+    "bullmq": "^6.7.10",
     "hono": "^4.13.23",
     "ioredis": "^6.1.1",
     "postgres": "^4.2.0"

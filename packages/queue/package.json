@@ -1,0 +1,17 @@
+{
+  "name": "@agentscope/queue",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentscope/schema": "workspace:*",
+    "bullmq": "^6.7.10",
+    "ioredis": "^6.1.1"
+  }
+}

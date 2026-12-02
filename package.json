@@ -24,7 +24,8 @@
     "bootstrap": "pnpm infra:up && pnpm db:migrate && pnpm db:seed",
     "db:create-key": "pnpm --filter @agentscope/db db:create-key",
     "example": "pnpm --filter @agentscope/example-support-agent start",
-    "e2e": "pnpm --filter @agentscope/e2e e2e"
+    "e2e": "pnpm --filter @agentscope/e2e e2e",
+    "bench:ingest": "pnpm --filter @agentscope/bench ingest"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

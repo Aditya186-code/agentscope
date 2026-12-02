@@ -77,6 +77,8 @@ function decodeCursor(cursor: string | null | undefined): [Date, string] | null 
   return i > 0 && !Number.isNaN(date.getTime()) ? [date, cursor.slice(i + 1)] : null;
 }
 
+const WRITE_CHUNK = 1000;
+
 const KEY_COLUMNS = new Set(["project_id", "id", "created_at"]);
 
 /** On conflict, keep existing values unless the new event provides one. */
@@ -89,14 +91,18 @@ const mergeOnConflict: Record<string, SQL> = Object.fromEntries(
 export class PostgresSpanStore implements SpanStore {
   constructor(private readonly db: Db) {}
 
-  /** One INSERT ... ON CONFLICT per batch, regardless of batch size. Returns rows written. */
+  /**
+   * INSERT ... ON CONFLICT in chunks of 1,000 rows (Postgres allows 65,535 bound
+   * parameters per statement; a span row has ~22). Returns rows written.
+   */
   async writeEvents(projectId: string, events: IngestEvent[]): Promise<number> {
     const rows = mergeEvents(projectId, events);
-    if (rows.length === 0) return 0;
-    await this.db
-      .insert(spans)
-      .values(rows)
-      .onConflictDoUpdate({ target: [spans.projectId, spans.id], set: mergeOnConflict });
+    for (let i = 0; i < rows.length; i += WRITE_CHUNK) {
+      await this.db
+        .insert(spans)
+        .values(rows.slice(i, i + WRITE_CHUNK))
+        .onConflictDoUpdate({ target: [spans.projectId, spans.id], set: mergeOnConflict });
+    }
     return rows.length;
   }
 

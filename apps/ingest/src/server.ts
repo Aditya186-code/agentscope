@@ -1,9 +1,5 @@
-import {
-  createDb,
-  createDbApiKeyResolver,
-  KEY_REVOKED_CHANNEL,
-  PostgresSpanStore,
-} from "@agentscope/db";
+import { createDb, createDbApiKeyResolver, KEY_REVOKED_CHANNEL } from "@agentscope/db";
+import { createIngestQueue } from "@agentscope/queue";
 import { serve } from "@hono/node-server";
 import { Redis } from "ioredis";
 import { bearerToken, createApp } from "./app.ts";
@@ -14,7 +10,7 @@ if (!DATABASE_URL || !REDIS_URL) {
 }
 
 const { db, client: sql } = createDb(DATABASE_URL, { max: 10 });
-const redis = new Redis(REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1 });
+const ingestQueue = createIngestQueue(REDIS_URL);
 
 const keys = createDbApiKeyResolver(db);
 
@@ -26,9 +22,9 @@ sub.on("message", (_channel, keyId: string) => keys.evict(keyId));
 const app = createApp({
   checks: {
     postgres: async () => (await sql`select 1 as ok`)[0]?.ok === 1,
-    redis: async () => (await redis.ping()) === "PONG",
+    redis: async () => (await ingestQueue.connection.ping()) === "PONG",
   },
-  store: new PostgresSpanStore(db),
+  enqueue: ingestQueue.enqueue,
   resolveProjectId: (req) => keys.resolve(bearerToken(req)),
 });
 
@@ -38,7 +34,7 @@ serve({ fetch: app.fetch, port }, () => {
 });
 
 const shutdown = async () => {
-  await Promise.allSettled([sql.end(), redis.quit(), sub.quit()]);
+  await Promise.allSettled([sql.end(), ingestQueue.close(), sub.quit()]);
   process.exit(0);
 };
 process.on("SIGINT", shutdown);

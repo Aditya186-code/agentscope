@@ -143,6 +143,24 @@ describe("PostgresSpanStore", () => {
     expect(await store.getTrace(projectId, "tr3")).toHaveLength(1);
   });
 
+  it("writes batches larger than one statement allows (chunked)", async () => {
+    const big: IngestEvent[] = Array.from({ length: 2500 }, (_, i) => ({
+      type: "span-start",
+      span: {
+        id: `big-${i}`,
+        traceId: "tr-big",
+        parentId: i ? "big-0" : null,
+        name: "s",
+        type: "custom",
+        startTime: t(0),
+        tags: [],
+        attributes: {},
+      },
+    }));
+    expect(await store.writeEvents(projectId, big)).toBe(2500);
+    expect(await store.getTraceSpans(projectId, "tr-big")).toHaveLength(2500);
+  });
+
   it("keeps projects isolated", async () => {
     expect(await store.getTrace(crypto.randomUUID(), "tr1")).toEqual([]);
   });

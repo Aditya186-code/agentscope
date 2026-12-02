@@ -1,4 +1,4 @@
-import type { SpanStore } from "@agentscope/db";
+import type { IngestJob } from "@agentscope/queue";
 import { IngestBatch } from "@agentscope/schema";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -17,7 +17,8 @@ export function bearerToken(req: Request): string | null {
 
 export interface AppDeps {
   checks: Record<string, HealthCheck>;
-  store: Pick<SpanStore, "writeEvents">;
+  /** Hands a validated batch to the worker (BullMQ in production). */
+  enqueue: (job: IngestJob) => Promise<void>;
   /** Maps a request to a project id (via its API key), or null if unauthorized. */
   resolveProjectId: (req: Request) => Promise<string | null>;
 }
@@ -59,9 +60,14 @@ export function createApp(deps: AppDeps) {
         return c.json({ error: "invalid_batch", issues: parsed.error.issues.slice(0, 20) }, 400);
       }
 
-      // Week 3: enqueue to the worker instead of writing inline.
-      const spans = await deps.store.writeEvents(projectId, parsed.data.batch);
-      return c.json({ accepted: parsed.data.batch.length, spans }, 202);
+      // Validate → enqueue → 202. The worker writes spans (CLAUDE.md: heavy work in the worker).
+      try {
+        await deps.enqueue({ projectId, events: parsed.data.batch, receivedAt: Date.now() });
+      } catch (err) {
+        console.error("enqueue failed", err);
+        return c.json({ error: "unavailable", retry: true }, 503);
+      }
+      return c.json({ accepted: parsed.data.batch.length }, 202);
     },
   );
 

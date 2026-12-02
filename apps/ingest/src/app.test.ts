@@ -1,19 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { type AppDeps, bearerToken, createApp, MAX_BODY_BYTES } from "./app.ts";
 
-const fakeStore = () => {
-  const calls: unknown[][] = [];
-  const store: AppDeps["store"] = {
-    writeEvents: async (projectId, events) => {
-      calls.push([projectId, events]);
-      return events.length;
-    },
+const fakeQueue = () => {
+  const jobs: Parameters<AppDeps["enqueue"]>[0][] = [];
+  const enqueue: AppDeps["enqueue"] = async (job) => {
+    jobs.push(job);
   };
-  return { store, calls };
+  return { enqueue, jobs };
 };
 const deps = (over: Partial<AppDeps> = {}): AppDeps => ({
   checks: {},
-  store: fakeStore().store,
+  enqueue: fakeQueue().enqueue,
   resolveProjectId: async () => "p1",
   ...over,
 });
@@ -44,8 +41,8 @@ describe("GET /health", () => {
 });
 
 describe("POST /v1/ingest", () => {
-  const { store, calls } = fakeStore();
-  const app = createApp(deps({ store }));
+  const { enqueue, jobs } = fakeQueue();
+  const app = createApp(deps({ enqueue }));
   const post = (body: unknown, a = app) =>
     a.request("/v1/ingest", {
       method: "POST",
@@ -63,8 +60,9 @@ describe("POST /v1/ingest", () => {
       ],
     });
     expect(res.status).toBe(202);
-    expect(await res.json()).toEqual({ accepted: 1, spans: 1 });
-    expect(calls.at(-1)?.[0]).toBe("p1");
+    expect(await res.json()).toEqual({ accepted: 1 });
+    expect(jobs.at(-1)?.projectId).toBe("p1");
+    expect(jobs.at(-1)?.events[0]?.span.id).toBe("s1");
   });
 
   it("rejects an invalid batch with 400", async () => {
@@ -91,9 +89,9 @@ describe("POST /v1/ingest", () => {
     expect(res.status).toBe(413);
   });
 
-  it("returns 500 JSON when storage fails", async () => {
+  it("returns 503 (retryable) when the queue is down", async () => {
     const failing = createApp(
-      deps({ store: { writeEvents: async () => Promise.reject(new Error("db down")) } }),
+      deps({ enqueue: async () => Promise.reject(new Error("redis down")) }),
     );
     const res = await post(
       {
@@ -106,8 +104,8 @@ describe("POST /v1/ingest", () => {
       },
       failing,
     );
-    expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: "internal_error" });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "unavailable", retry: true });
   });
 });
 
