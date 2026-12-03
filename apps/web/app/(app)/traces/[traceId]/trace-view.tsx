@@ -19,6 +19,9 @@ const ReplayDialog = dynamic(() => import("./replay-dialog").then((m) => m.Repla
   ssr: false,
 });
 const WhyPanel = dynamic(() => import("./why-panel").then((m) => m.WhyPanel), { ssr: false });
+const AgentGraphPanel = dynamic(() => import("./agent-graph").then((m) => m.AgentGraphPanel), {
+  ssr: false,
+});
 
 /** A suggested fix to open in the replay dialog (from "Why did this fail?"). */
 type Fix = { replaySpanId: string; system?: string; model?: string; maxTokens?: number };
@@ -108,6 +111,13 @@ export function TraceView({
 }) {
   const router = useRouter();
   const [why, setWhy] = useState(initialWhy);
+  const [graph, setGraph] = useState(false);
+  // Worth a graph when more than one agent ran (the root counts as one).
+  const agentCount = useMemo(() => {
+    const names = new Set<string>();
+    for (const s of spans) if (s.type === "agent" || !s.parentId) names.add(s.name ?? "");
+    return names.size;
+  }, [spans]);
   const [fix, setFix] = useState<Fix | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
@@ -236,11 +246,12 @@ export function TraceView({
       } else if (e.key === "ArrowRight" || e.key === "l") {
         if (collapsed.has(selectedId)) toggle(selectedId);
       } else if (e.key === "w") setWhy((v) => !v);
+      else if (e.key === "g" && agentCount > 1) setGraph((v) => !v);
       else if (e.key === "Escape") router.push("/traces");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [rows, selectedId, collapsed, toggle, router]);
+  }, [rows, selectedId, collapsed, toggle, router, agentCount]);
 
   const totals = useMemo(() => {
     let tokens = 0;
@@ -290,6 +301,17 @@ export function TraceView({
             <span className="font-mono">{root.sessionId.slice(0, 16)}</span>
           </Link>
         )}
+        {agentCount > 1 && (
+          <button
+            type="button"
+            onClick={() => setGraph((v) => !v)}
+            aria-pressed={graph}
+            className={`h-6 px-2 rounded-md border text-[12px] ${graph ? "border-accent text-accent" : "border-line hover:border-accent hover:text-accent"}`}
+            title="Which agent called which, with their LLM calls, tools and cost (g)"
+          >
+            {agentCount} agents
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setWhy((v) => !v)}
@@ -333,6 +355,10 @@ export function TraceView({
           {traceId}
         </span>
       </div>
+
+      {graph && (
+        <AgentGraphPanel spans={spans} onSelect={setSelectedId} onClose={() => setGraph(false)} />
+      )}
 
       {why && (
         <WhyPanel
