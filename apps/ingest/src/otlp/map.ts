@@ -228,7 +228,7 @@ const CONSUMED = new RegExp(
     String.raw`gen_ai\.conversation\.id$`,
     String.raw`(input|output)\.(value|mime_type)$`,
     // Claude Code / Claude Platform
-    String.raw`(input|output|cache_read|cache_creation)_tokens$`,
+    "(input|output|cache_read|cache_creation)_tokens$",
     String.raw`(user_prompt|new_context|response\.model_output|tool_input|tool_name)$`,
     String.raw`anthropic\.(session\.id|tool_result\.content)$`,
     // OpenInference

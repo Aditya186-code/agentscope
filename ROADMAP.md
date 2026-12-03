@@ -96,6 +96,7 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - [x] Big traces: virtualized span tree (10k spans: open 8.2 s → 2.1 s, j/k 1.2 s → ~45 ms per key, 44 DOM rows instead of 10,001)
 - [x] Light/dark/system theme; faster navigation (streamed badge, skeletons, router cache, batched span loads)
 - [x] Claude Code / Agent SDK / Claude Platform OTel traces (`claude_code.*`, `anthropic.*`), tokens counted once; docs page
+- [x] Retention (per-project days, hourly sweep) + delete a user's data (GDPR) in Settings → Privacy
 - [x] Docs: 15-minute tutorial (`docs/guide/tutorial.md`), checked end to end by `e2e/tests/tutorial.spec.ts`
 - [x] Provider-key hardening: ciphertext bound to project (AAD), key ids + rotation (`db:rotate-provider-keys`), "no stored keys" env mode, stricter base-URL checks; Security docs page
 

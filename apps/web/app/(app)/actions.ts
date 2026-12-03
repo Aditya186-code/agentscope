@@ -30,6 +30,8 @@ import {
   isUniqueViolation,
   KEY_REVOKED_CHANNEL,
   listDatasets,
+  purgeTraces,
+  RETENTION_CHOICES,
   recordAlert,
   requestExplanation,
   revokeApiKey,
@@ -37,6 +39,7 @@ import {
   setIssueStatus,
   setModelPrice,
   setProjectRedactPii,
+  setProjectRetention,
   setProviderKey,
   setScoreRuleEnabled,
   skipReview,
@@ -397,6 +400,25 @@ export async function setRedactPiiAction(form: FormData): Promise<void> {
   const ctx = await context();
   await setProjectRedactPii(db, ctx.project.projectId, form.get("on") === "1");
   revalidatePath("/settings");
+}
+
+/** Settings → Privacy: keep traces N days (empty = forever). The worker deletes hourly. */
+export async function setRetentionAction(form: FormData): Promise<void> {
+  const ctx = await context();
+  const raw = String(form.get("days") ?? "");
+  const days = raw === "" ? null : Number(raw);
+  if (days !== null && !(RETENTION_CHOICES as readonly number[]).includes(days)) return;
+  await setProjectRetention(db, ctx.project.projectId, days);
+  revalidatePath("/settings");
+}
+
+/** Settings → Privacy: GDPR erasure of every trace with this user id (and data derived from it). */
+export async function deleteUserDataAction(form: FormData): Promise<void> {
+  const ctx = await context();
+  const userId = String(form.get("userId") ?? "").trim();
+  if (!userId || userId.length > 256 || form.get("confirm") !== "on") redirect("/settings#privacy");
+  const n = await purgeTraces(db, store, ctx.project.projectId, { userId });
+  redirect(`/settings?erased=${n}#privacy`);
 }
 
 // ── Alerts (week 7) ─────────────────────────────────────────────────────────

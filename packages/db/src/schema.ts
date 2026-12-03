@@ -39,6 +39,8 @@ export const projects = pgTable(
     slug: text("slug").notNull(),
     /** Settings → Privacy: mask emails, phones, cards, secrets in span payloads before storing. */
     redactPii: boolean("redact_pii").notNull().default(false),
+    /** Settings → Privacy: delete traces older than this many days (null = keep forever). */
+    retentionDays: integer("retention_days"),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("projects_org_slug_idx").on(t.orgId, t.slug)],
