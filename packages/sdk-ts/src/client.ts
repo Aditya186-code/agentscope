@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import { calculateCost } from "@agentscope/pricing";
 import type { IngestEventInput, SpanType, UsageInput } from "@agentscope/schema";
 import { toJsonSafe } from "./json.ts";
 
@@ -50,6 +51,43 @@ export interface SpanOptions {
   /** Only used on traces. */
   userId?: string;
   sessionId?: string;
+  /**
+   * Only used on traces. Opt-in guard against runaway agents: once the trace has spent
+   * `maxCostUsd` or made `maxLlmCalls` LLM calls, the next wrapped LLM call throws
+   * `BudgetExceededError` instead of calling the provider. Catch it to stop gracefully.
+   */
+  budget?: { maxCostUsd?: number; maxLlmCalls?: number };
+}
+
+/** Thrown (only when a trace has a `budget`) before an LLM call that would go over it. */
+export class BudgetExceededError extends Error {
+  readonly limit: "maxCostUsd" | "maxLlmCalls";
+  readonly spentUsd: number;
+  readonly llmCalls: number;
+  constructor(
+    limit: "maxCostUsd" | "maxLlmCalls",
+    spentUsd: number,
+    llmCalls: number,
+    max: number,
+  ) {
+    super(
+      limit === "maxCostUsd"
+        ? `AgentScope budget exceeded: spent $${spentUsd.toFixed(4)} of $${max} on this trace`
+        : `AgentScope budget exceeded: ${llmCalls} of ${max} LLM calls on this trace`,
+    );
+    this.name = "BudgetExceededError";
+    this.limit = limit;
+    this.spentUsd = spentUsd;
+    this.llmCalls = llmCalls;
+  }
+}
+
+/** Shared by every span of a trace that has a budget. */
+interface Budget {
+  maxCostUsd?: number;
+  maxLlmCalls?: number;
+  costUsd: number;
+  llmCalls: number;
 }
 
 /** Values set while a span is running; sent with its end event. */
@@ -75,6 +113,7 @@ interface Ctx {
   sessionId?: string;
   userId?: string;
   sampled: boolean;
+  budget?: Budget;
 }
 
 const CONTEXT_KEY = Symbol.for("agentscope.context");
@@ -174,7 +213,18 @@ export class AgentScope {
       userId: opts.userId ?? parent?.userId,
       // Children follow their trace's decision.
       sampled: parent ? parent.sampled : this.sampleRate >= 1 || this.random() < this.sampleRate,
+      // A trace's budget is shared (same object) by all of its spans.
+      budget:
+        parent?.budget ?? (opts.budget ? { ...opts.budget, costUsd: 0, llmCalls: 0 } : undefined),
     };
+    // Opt-in budget: refuse an LLM call that would go over it. The only time the SDK throws.
+    const b = ctx.budget;
+    if (type === "llm" && b) {
+      if (b.maxLlmCalls != null && b.llmCalls >= b.maxLlmCalls)
+        throw new BudgetExceededError("maxLlmCalls", b.costUsd, b.llmCalls, b.maxLlmCalls);
+      if (b.maxCostUsd != null && b.costUsd >= b.maxCostUsd)
+        throw new BudgetExceededError("maxCostUsd", b.costUsd, b.llmCalls, b.maxCostUsd);
+    }
     if (ctx.sampled)
       this.safely(() =>
         this.enqueue({
@@ -204,6 +254,15 @@ export class AgentScope {
       end: (result: { output?: unknown; error?: unknown } = {}) => {
         if (ended) return;
         ended = true;
+        const budget = ctx.budget;
+        if (type === "llm" && budget) {
+          // Counted even when not sampled: the budget protects the bill, not the trace.
+          budget.llmCalls++;
+          this.safely(() => {
+            const m = update.model ?? opts.model;
+            if (m && update.usage) budget.costUsd += calculateCost(m, update.usage) ?? 0;
+          });
+        }
         if (!ctx.sampled) return;
         this.safely(() => {
           const err = result.error;

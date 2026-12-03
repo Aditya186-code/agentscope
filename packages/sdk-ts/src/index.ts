@@ -2,6 +2,7 @@ export { wrapAnthropic } from "./anthropic.ts";
 export {
   AgentScope,
   type AgentScopeOptions,
+  BudgetExceededError,
   describeError,
   getDefaultScope,
   type Redactor,

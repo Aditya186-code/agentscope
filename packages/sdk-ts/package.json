@@ -10,6 +10,9 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
+  "dependencies": {
+    "@agentscope/pricing": "workspace:*"
+  },
   "devDependencies": {
     "@agentscope/schema": "workspace:*"
   }
