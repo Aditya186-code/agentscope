@@ -106,4 +106,5 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
   - **Replay v2**: batch replay as an experiment / CI gate
   - Cost + loop alerts (done: cost-per-trace spike vs 7-day normal, daily digest), opt-in SDK budget guard (done: `budget` on traces, `BudgetExceededError`); AgentScope MCP server + public API (done)
   - Harden provider-key storage before launch (a competitor's 2026 breach forced key rotation): KMS/envelope keys, key-use audit log
+  - PII masking on ingest (done: Settings → Privacy, worker-side, fails closed)
   - OTel GenAI attribute mapping on ingest; pricing for non-Claude models

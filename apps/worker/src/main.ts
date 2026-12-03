@@ -13,10 +13,12 @@ import {
   latestExperiment,
   listEnabledAlertRules,
   ONLINE_ESCALATE_MODEL,
+  projectRedactsPii,
   projects,
   purgeDeletedProjects,
   recordAlert,
   recordDetection,
+  redactEvents,
   ruleSpend,
   saveExperiment,
   saveExplanation,
@@ -69,9 +71,21 @@ const pricesFor = (projectId: string) => {
   priceCache.set(projectId, { at: Date.now(), prices });
   return prices;
 };
+// Settings → Privacy: mask PII before anything is stored. Cached for 60 s like prices.
+const piiCache = new Map<string, { at: number; on: Promise<boolean> }>();
+const redactsPii = (projectId: string) => {
+  const hit = piiCache.get(projectId);
+  if (hit && Date.now() - hit.at < 60_000) return hit.on;
+  // Fail closed: if the setting can't be read, mask rather than risk storing PII.
+  const on = projectRedactsPii(db, projectId).catch(() => true);
+  piiCache.set(projectId, { at: Date.now(), on });
+  return on;
+};
 const pricedStore = {
-  writeEvents: async (projectId: string, events: IngestEvent[]) =>
-    store.writeEvents(projectId, events, { prices: await pricesFor(projectId) }),
+  writeEvents: async (projectId: string, events: IngestEvent[]) => {
+    const [prices, redact] = await Promise.all([pricesFor(projectId), redactsPii(projectId)]);
+    return store.writeEvents(projectId, redact ? redactEvents(events) : events, { prices });
+  },
 };
 
 const batcher = createBatcher(pricedStore, {

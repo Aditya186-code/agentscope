@@ -8,6 +8,7 @@ import {
   listApiKeys,
   listProviderKeys,
   listScoreRules,
+  projectRedactsPii,
   providerKeyMode,
   unpricedModels,
 } from "@agentscope/db";
@@ -15,6 +16,7 @@ import type { Metadata } from "next";
 import { fmtAgo } from "@/lib/format";
 import { db, store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
+import { setRedactPiiAction } from "../actions";
 import { AlertsPanel } from "./alerts-panel";
 import { KeysPanel } from "./keys-panel";
 import { ModelPricesPanel } from "./model-prices-panel";
@@ -26,15 +28,17 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const { project } = await requireContext();
-  const [keys, providerKeys, rules, events, prices, facets, scoreRules] = await Promise.all([
-    listApiKeys(db, project.projectId),
-    listProviderKeys(db, project.projectId),
-    listAlertRules(db, project.projectId),
-    listAlertEvents(db, project.projectId, 8),
-    customPrices(db, project.projectId),
-    store.getTraceFacets(project.projectId),
-    listScoreRules(db, project.projectId),
-  ]);
+  const [keys, providerKeys, rules, events, prices, facets, scoreRules, redactPii] =
+    await Promise.all([
+      listApiKeys(db, project.projectId),
+      listProviderKeys(db, project.projectId),
+      listAlertRules(db, project.projectId),
+      listAlertEvents(db, project.projectId, 8),
+      customPrices(db, project.projectId),
+      store.getTraceFacets(project.projectId),
+      listScoreRules(db, project.projectId),
+      projectRedactsPii(db, project.projectId),
+    ]);
   const anthropic = providerKeys.find((k) => k.provider === "anthropic");
   const envKeys = providerKeyMode() === "env";
   const hasKey = envKeys ? !!process.env.ANTHROPIC_API_KEY : !!anthropic;
@@ -211,6 +215,32 @@ export default async function SettingsPage() {
               ))}
             </ul>
           )}
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-[14px] font-semibold">Privacy</h2>
+            <p className="text-muted max-w-[65ch]">
+              Mask emails, phone numbers, card numbers, SSNs and API keys / tokens in span inputs,
+              outputs and errors before they are stored. Masked text can&apos;t be recovered, and
+              spans already stored are not changed. To keep data from ever leaving your servers,
+              also use the SDK&apos;s <code className="font-mono text-[12px]">redact</code> option.
+            </p>
+          </div>
+          <form action={setRedactPiiAction} className="flex items-center gap-3">
+            <input type="hidden" name="on" value={redactPii ? "0" : "1"} />
+            <span
+              className={`size-2 rounded-full ${redactPii ? "bg-ok" : "bg-faint"}`}
+              aria-hidden
+            />
+            <span id="pii-state">{redactPii ? "PII masking is on" : "PII masking is off"}</span>
+            <button
+              type="submit"
+              className="ml-2 h-8 px-3 rounded-md border border-line hover:border-accent hover:text-accent font-medium text-[13px]"
+            >
+              {redactPii ? "Turn off" : "Turn on"}
+            </button>
+          </form>
         </section>
 
         <section className="flex flex-col gap-2">
