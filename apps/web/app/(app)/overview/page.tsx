@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { tracesHref } from "@/lib/filters";
 import { fmtCost, fmtDuration, fmtTokens } from "@/lib/format";
 import { errorRate, OVERVIEW_RANGES, parseOverviewRange } from "@/lib/overview";
 import { store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { AutoRefresh } from "../auto-refresh";
+import { SpendLess } from "./spend-less";
 import { TimeChart } from "./time-chart";
 
 export const dynamic = "force-dynamic";
@@ -146,6 +148,9 @@ export default async function OverviewPage({
             />
           </div>
         )}
+        <Suspense fallback={null}>
+          <SpendLess projectId={project.projectId} />
+        </Suspense>
       </div>
     </div>
   );

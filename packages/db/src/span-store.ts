@@ -77,6 +77,21 @@ export interface PromptVersionSummary {
   sampleSpanId: string;
 }
 
+/** LLM token usage for one (model, prompt version) pair: the input to cost advice. */
+export interface LlmUsageRow {
+  model: string;
+  promptVersion: string | null;
+  calls: number;
+  /** Uncached input tokens. */
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  /** Smallest total prompt (input + cache read + write) of one call: a floor for the shared prefix. */
+  minPromptTokens: number;
+  costUsd: number;
+}
+
 export interface ListSessionsOptions {
   /** Sessions with a trace started since then (default: 7 days ago). */
   since?: Date;
@@ -139,6 +154,8 @@ export interface SpanStore {
     projectId: string,
     opts?: ListSessionsOptions,
   ): Promise<PromptVersionSummary[]>;
+  /** LLM usage since `since`, grouped by model and prompt version (top 100 by cost). */
+  getLlmUsage(projectId: string, since: Date): Promise<LlmUsageRow[]>;
   /** Trace ids that used a prompt version (newest first). */
   promptVersionTraceIds(projectId: string, version: string, limit?: number): Promise<string[]>;
   getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]>;
@@ -411,6 +428,41 @@ export class PostgresSpanStore implements SpanStore {
       tokens: Number(r.tokens ?? 0),
       sampleTraceId: r.sample_trace,
       sampleSpanId: r.sample_span,
+    }));
+  }
+
+  async getLlmUsage(projectId: string, since: Date): Promise<LlmUsageRow[]> {
+    const rows = await this.db.execute<{
+      model: string;
+      pv: string | null;
+      calls: number;
+      inp: string;
+      outp: string;
+      cr: string;
+      cw: string;
+      min_prompt: string;
+      cost: string | null;
+    }>(sql`
+      select model, attributes->>'prompt.version' as pv, count(*)::int as calls,
+             sum(coalesce(prompt_tokens,0)) as inp, sum(coalesce(completion_tokens,0)) as outp,
+             sum(coalesce(cache_read_tokens,0)) as cr, sum(coalesce(cache_write_tokens,0)) as cw,
+             min(coalesce(prompt_tokens,0) + coalesce(cache_read_tokens,0) + coalesce(cache_write_tokens,0)) as min_prompt,
+             sum(cost_usd) as cost
+      from spans
+      where project_id = ${projectId} and type = 'llm' and model is not null
+        and start_time >= ${since.toISOString()}::timestamptz and end_time is not null
+      group by 1, 2 order by cost desc nulls last limit 100
+    `);
+    return [...rows].map((r) => ({
+      model: r.model,
+      promptVersion: r.pv,
+      calls: r.calls,
+      inputTokens: Number(r.inp),
+      outputTokens: Number(r.outp),
+      cacheReadTokens: Number(r.cr),
+      cacheWriteTokens: Number(r.cw),
+      minPromptTokens: Number(r.min_prompt),
+      costUsd: Number(r.cost ?? 0),
     }));
   }
 
