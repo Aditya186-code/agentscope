@@ -273,6 +273,22 @@ describe.each(stores)("%s span store", (_kind, store) => {
       expect(span?.input).toEqual({ big: "payload" });
       expect(await store.getSpan(pid, "t1", "nope")).toBeNull();
     });
+
+    it("loads several spans with payloads in one call, matching trace + span pairs", async () => {
+      const got = await store.getSpans(pid, [
+        { traceId: "t1", spanId: "t1-llm" },
+        { traceId: "t1", spanId: "t1-root" },
+        { traceId: "t2", spanId: "t1-llm" }, // wrong trace for this span → skipped
+        { traceId: "t1", spanId: "nope" },
+      ]);
+      const byId = Object.fromEntries(got.map((s) => [s.id, s]));
+      expect(Object.keys(byId).sort()).toEqual(["t1-llm", "t1-root"]);
+      expect(byId["t1-llm"]).toMatchObject({ traceId: "t1", input: { big: "payload" } });
+      expect(await store.getSpans(pid, [])).toEqual([]);
+      expect(
+        await store.getSpans(crypto.randomUUID(), [{ traceId: "t1", spanId: "t1-llm" }]),
+      ).toEqual([]);
+    });
   });
 });
 

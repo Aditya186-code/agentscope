@@ -3,7 +3,7 @@ import nextDynamic from "next/dynamic";
 import Link from "next/link";
 import { activeFilterCount, parseFilters, tracesHref } from "@/lib/filters";
 import { fmtAgo, fmtCost, fmtDuration, fmtTokens, previewInput } from "@/lib/format";
-import { db, store } from "@/lib/server";
+import { db, store, traceFacets } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { FilterBar } from "./filter-bar";
 import { ListKeys } from "./list-keys";
@@ -24,7 +24,7 @@ export default async function TracesPage({
   const { project } = await requireContext();
   const [{ traces, nextCursor }, facets] = await Promise.all([
     store.listTraces(project.projectId, { limit: 50, cursor, filters: filters.db }),
-    store.getTraceFacets(project.projectId),
+    traceFacets(project.projectId),
   ]);
   const filtered = activeFilterCount(filters.url) > 0;
   const now = Date.now();

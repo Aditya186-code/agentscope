@@ -19,7 +19,13 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const page = await store.listTraces(pid, { filters: { sessionId }, limit: MAX_TURNS });
   if (page.traces.length === 0) notFound();
   const traces = [...page.traces].reverse(); // oldest first
-  const roots = await Promise.all(traces.map((t) => store.getSpan(pid, t.traceId, t.rootSpanId)));
+  // Every turn's root span (with payloads) in one query.
+  const rootRows = await store.getSpans(
+    pid,
+    traces.map((t) => ({ traceId: t.traceId, spanId: t.rootSpanId })),
+  );
+  const byTrace = new Map(rootRows.map((r) => [r.traceId, r]));
+  const roots = traces.map((t) => byTrace.get(t.traceId));
 
   let prevAsk = "";
   const turns = traces.map((t, i) => {

@@ -247,6 +247,8 @@ export const issues = pgTable(
   (t) => [
     uniqueIndex("issues_project_fingerprint_idx").on(t.projectId, t.fingerprint),
     index("issues_project_last_seen_idx").on(t.projectId, t.lastSeen),
+    // Open-issue count in the header on every page.
+    index("issues_project_status_idx").on(t.projectId, t.status),
   ],
 );
 

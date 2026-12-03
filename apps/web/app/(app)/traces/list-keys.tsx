@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { refreshWhileVisible } from "../auto-refresh";
 
 /** j/k (or arrows) to move through rows, Enter to open. Optional live refresh. */
 export function ListKeys({ autoRefresh }: { autoRefresh: boolean }) {
@@ -44,10 +45,7 @@ export function ListKeys({ autoRefresh }: { autoRefresh: boolean }) {
 
   useEffect(() => {
     if (!autoRefresh) return;
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") router.refresh();
-    }, 5000);
-    return () => clearInterval(id);
+    return refreshWhileVisible(5000, () => router.refresh());
   }, [autoRefresh, router]);
 
   return null;
