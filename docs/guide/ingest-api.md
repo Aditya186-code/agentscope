@@ -153,6 +153,23 @@ curl -s -X POST localhost:4000/v1/ingest \
 # {"accepted":1}
 ```
 
+## `POST /v1/feedback`
+
+End-user feedback on a run, usually sent from the browser. It needs a **feedback** key (or an ingest key). CORS is open to any origin, and no cookies are used.
+
+```json
+{ "traceId": "…", "score": "down", "comment": "Wrong order", "userId": "cust-1" }
+```
+
+| field     | type                             | notes                                                    |
+| --------- | -------------------------------- | -------------------------------------------------------- |
+| `traceId` | string, 1–128                    | the run being rated                                      |
+| `score`   | `"up"` \| `"down"` \| number 0–1 | up = 1, down = 0                                         |
+| `comment` | string ≤ 2000, optional          |                                                          |
+| `userId`  | string ≤ 256, optional           | one rating per trace and user; sending again replaces it |
+
+`202 {"accepted":1}`, `400 invalid_feedback`, `401`, `413` (over 16 KB), `503`. The worker stores it; the trace doesn't have to exist yet. The SDK helper is `sendFeedback` from `@agentscope/sdk/feedback`.
+
 ## `GET /health`
 
 No authentication. Checks Postgres (`select 1`) and Redis (`PING`).

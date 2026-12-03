@@ -10,6 +10,7 @@ export {
   type SpanOptions,
   type SpanUpdate,
 } from "./client.ts";
+export { type FeedbackOptions, sendFeedback } from "./feedback.ts";
 export { wrapMcpClient } from "./mcp.ts";
 export { openaiUsage, wrapOpenAI } from "./openai.ts";
 export { redactKeys } from "./redact.ts";

@@ -15,6 +15,8 @@ const deps = (over: Partial<AppDeps> = {}): AppDeps => ({
   getDataset: async () => null,
   getBaseline: async () => null,
   resolveProjectId: async () => "p1",
+  enqueueFeedback: async () => {},
+  resolveFeedbackProjectId: async () => "p1",
   ...over,
 });
 
@@ -186,5 +188,57 @@ describe("experiments + datasets API", () => {
       app.request(`/v1/datasets/${n}`, { headers: { authorization: "Bearer as_live_x" } });
     expect((await (await get("refunds")).json()).items).toHaveLength(1);
     expect((await get("nope")).status).toBe(404);
+  });
+});
+
+describe("POST /v1/feedback", () => {
+  const send = (app: ReturnType<typeof createApp>, body: unknown, headers = {}) =>
+    app.request("/v1/feedback", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer k", ...headers },
+      body: JSON.stringify(body),
+    });
+
+  it("validates, enqueues and answers 202 with CORS headers", async () => {
+    const jobs: unknown[] = [];
+    const app = createApp(deps({ enqueueFeedback: async (j) => void jobs.push(j) }));
+    const res = await send(
+      app,
+      { traceId: "t1", score: "down", comment: "wrong order", userId: "u1" },
+      {
+        origin: "https://shop.example",
+      },
+    );
+    expect(res.status).toBe(202);
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(jobs).toEqual([
+      expect.objectContaining({
+        projectId: "p1",
+        feedback: { traceId: "t1", score: "down", comment: "wrong order", userId: "u1" },
+      }),
+    ]);
+    expect((await send(app, { traceId: "t1", score: 0.75 })).status).toBe(202);
+  });
+
+  it("answers the browser's preflight", async () => {
+    const res = await createApp(deps()).request("/v1/feedback", {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://shop.example",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "authorization, content-type",
+      },
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get("access-control-allow-headers")).toMatch(/authorization/i);
+  });
+
+  it("400 on bad input, 401 without a feedback or ingest key", async () => {
+    const app = createApp(deps());
+    expect((await send(app, { traceId: "t1", score: 2 })).status).toBe(400);
+    expect((await send(app, { score: "up" })).status).toBe(400);
+    expect((await send(app, { traceId: "t1", score: "meh" })).status).toBe(400);
+    const locked = createApp(deps({ resolveFeedbackProjectId: async () => null }));
+    expect((await send(locked, { traceId: "t1", score: "up" })).status).toBe(401);
   });
 });

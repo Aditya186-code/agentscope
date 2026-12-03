@@ -23,6 +23,7 @@ import {
   ruleSpend,
   saveExperiment,
   saveExplanation,
+  saveFeedback,
   saveOnlineScore,
   spanStoreKind,
   touchAlertRule,
@@ -34,6 +35,8 @@ import {
   EXPLAIN_QUEUE,
   type ExperimentJob,
   type ExplainJob,
+  FEEDBACK_QUEUE,
+  type FeedbackJob,
   INGEST_QUEUE,
   type IngestJob,
   REPLAY_QUEUE,
@@ -171,6 +174,21 @@ const explainWorker = new Worker<ExplainJob>(
     });
   },
   { connection: workerConnection(REDIS_URL), concurrency: 4 },
+);
+
+// End-user feedback (POST /v1/feedback): one small upsert per job.
+const feedbackWorker = new Worker<FeedbackJob>(
+  FEEDBACK_QUEUE,
+  async (job) => {
+    try {
+      await saveFeedback(db, job.data.projectId, job.data.feedback);
+    } catch (err) {
+      const e = err as { code?: string; cause?: { code?: string } };
+      if ((e.code ?? e.cause?.code) === "23503") throw new UnrecoverableError("project gone");
+      throw err;
+    }
+  },
+  { connection: workerConnection(REDIS_URL), concurrency: 8 },
 );
 
 // Uploaded experiments: compute the summary once here, so list pages read one row.
@@ -454,6 +472,7 @@ const shutdown = async () => {
     worker.close(),
     replayWorker.close(),
     experimentWorker.close(),
+    feedbackWorker.close(),
     explainWorker.close(),
   ]);
   lockConn.disconnect();

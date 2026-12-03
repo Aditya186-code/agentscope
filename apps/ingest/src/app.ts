@@ -1,8 +1,9 @@
 import { gunzipSync } from "node:zlib";
-import type { ExperimentJob, IngestJob } from "@agentscope/queue";
-import { ExperimentUpload, IngestBatch } from "@agentscope/schema";
+import type { ExperimentJob, FeedbackJob, IngestJob } from "@agentscope/queue";
+import { ExperimentUpload, FeedbackInput, IngestBatch } from "@agentscope/schema";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
 import { mapOtlp } from "./otlp/map.ts";
 import { decodeTraceRequest } from "./otlp/protobuf.ts";
 import type { ExportTraceServiceRequest } from "./otlp/types.ts";
@@ -35,6 +36,10 @@ export interface AppDeps {
   ) => Promise<BaselinePayload | null>;
   /** Maps a request to a project id (via its API key), or null if unauthorized. */
   resolveProjectId: (req: Request) => Promise<string | null>;
+  /** Hands end-user feedback to the worker. */
+  enqueueFeedback: (job: FeedbackJob) => Promise<void>;
+  /** Like resolveProjectId, for keys allowed to send feedback (feedback or ingest scope). */
+  resolveFeedbackProjectId: (req: Request) => Promise<string | null>;
 }
 
 export interface DatasetPayload {
@@ -96,6 +101,39 @@ export function createApp(deps: AppDeps) {
         return c.json({ error: "unavailable", retry: true }, 503);
       }
       return c.json({ accepted: parsed.data.batch.length }, 202);
+    },
+  );
+
+  // End-user feedback, usually straight from the customer's browser with a public
+  // feedback-scoped key (it can do nothing else), so CORS is open and there are no cookies.
+  app.use(
+    "/v1/feedback",
+    cors({
+      origin: "*",
+      allowMethods: ["POST", "OPTIONS"],
+      allowHeaders: ["authorization", "content-type"],
+      maxAge: 86_400,
+    }),
+  );
+  app.post(
+    "/v1/feedback",
+    bodyLimit({
+      maxSize: 16 * 1024,
+      onError: (c) => c.json({ error: "payload_too_large" }, 413),
+    }),
+    async (c) => {
+      const projectId = await deps.resolveFeedbackProjectId(c.req.raw);
+      if (!projectId) return c.json({ error: "unauthorized" }, 401);
+      const parsed = FeedbackInput.safeParse(await c.req.json().catch(() => null));
+      if (!parsed.success)
+        return c.json({ error: "invalid_feedback", issues: parsed.error.issues.slice(0, 10) }, 400);
+      try {
+        await deps.enqueueFeedback({ projectId, feedback: parsed.data, receivedAt: Date.now() });
+      } catch (err) {
+        console.error("enqueue failed", err);
+        return c.json({ error: "unavailable", retry: true }, 503);
+      }
+      return c.json({ accepted: 1 }, 202);
     },
   );
 

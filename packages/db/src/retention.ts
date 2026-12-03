@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Db } from "./client.ts";
 import {
+  feedback,
   issues,
   issueTraces,
   onlineScores,
@@ -30,7 +31,7 @@ export async function setProjectRetention(db: Db, projectId: string, days: numbe
 }
 
 /**
- * Rows derived from these traces: issue links, "Why did this fail?" answers, online
+ * Rows derived from these traces: end-user feedback, issue links, "Why did this fail?" answers, online
  * scores, review-queue items and replay results. Datasets and experiments are copies the
  * user chose to keep, so they stay.
  */
@@ -61,6 +62,9 @@ async function deleteTraceRefs(db: Db, projectId: string, traceIds: string[]) {
     db
       .delete(onlineScores)
       .where(and(eq(onlineScores.projectId, projectId), inArray(onlineScores.traceId, traceIds))),
+    db
+      .delete(feedback)
+      .where(and(eq(feedback.projectId, projectId), inArray(feedback.traceId, traceIds))),
     db
       .delete(reviewItems)
       .where(and(eq(reviewItems.projectId, projectId), inArray(reviewItems.traceId, traceIds))),

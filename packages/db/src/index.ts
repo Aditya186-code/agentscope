@@ -5,6 +5,7 @@ export * from "./clickhouse/store.ts";
 export * from "./client.ts";
 export * from "./evals.ts";
 export * from "./explanations.ts";
+export * from "./feedback.ts";
 export * from "./issue-detect.ts";
 export * from "./issues.ts";
 export * from "./merge.ts";

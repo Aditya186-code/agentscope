@@ -1,10 +1,11 @@
 import "server-only";
-import { lowScoreTraceIds } from "@agentscope/db";
+import { lowScoreTraceIds, negativeFeedbackTraceIds } from "@agentscope/db";
 import { db, store } from "./server";
 
 export const REVIEW_SOURCES = {
   failed: "Failed runs (last 24 h)",
   low: "Low online scores, under 50% (last 7 days)",
+  thumbs_down: "Thumbs down from users (last 7 days)",
   sample: "Random sample (last 24 h)",
 } as const;
 export type ReviewSource = keyof typeof REVIEW_SOURCES;
@@ -18,8 +19,10 @@ export async function pickForReview(
   n: number,
 ): Promise<string[]> {
   const limit = Math.min(Math.max(Math.round(n) || 1, 1), 100);
-  const since = new Date(Date.now() - (source === "low" ? 7 * 24 : 24) * HOUR);
+  const week = source === "low" || source === "thumbs_down";
+  const since = new Date(Date.now() - (week ? 7 * 24 : 24) * HOUR);
   if (source === "low") return lowScoreTraceIds(db, projectId, { max: 0.5, since, limit });
+  if (source === "thumbs_down") return negativeFeedbackTraceIds(db, projectId, since, limit);
   const page = await store.listTraces(projectId, {
     limit: source === "sample" ? 500 : limit,
     filters: { since, ...(source === "failed" ? { status: "error" as const } : {}) },

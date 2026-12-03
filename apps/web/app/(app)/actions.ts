@@ -75,16 +75,16 @@ async function selectProject(projectId: string) {
 }
 
 export type CreateKeyResult =
-  | { ok: true; key: string; name: string; scope: "ingest" | "read" }
+  | { ok: true; key: string; name: string; scope: "ingest" | "read" | "feedback" }
   | { ok: false; error: string };
 
 export async function createKeyAction(
   name: string,
-  scope: "ingest" | "read" = "ingest",
+  scope: "ingest" | "read" | "feedback" = "ingest",
 ): Promise<CreateKeyResult> {
   const ctx = await context();
   const clean = name.trim().slice(0, 64) || "Untitled key";
-  const s = scope === "read" ? "read" : "ingest";
+  const s = scope === "read" || scope === "feedback" ? scope : "ingest";
   const { key } = await createApiKey(db, ctx.project.projectId, clean, s);
   revalidatePath("/settings");
   return { ok: true, key, name: clean, scope: s };
@@ -344,7 +344,7 @@ export async function fillReviewQueueAction(
   if (!(source in REVIEW_SOURCES)) return { ok: false, error: "Unknown source." };
   const s = source as ReviewSource;
   const ids = await pickForReview(ctx.project.projectId, s, n);
-  const reason = s === "low" ? "low score" : s;
+  const reason = s === "low" ? "low score" : s === "thumbs_down" ? "thumbs down" : s;
   const added = await enqueueReviews(
     db,
     ctx.project.projectId,
