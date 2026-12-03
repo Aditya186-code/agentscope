@@ -1,4 +1,4 @@
-import type { ExperimentUpload, IngestEvent } from "@agentscope/schema";
+import type { ExperimentUpload, FeedbackInput, IngestEvent } from "@agentscope/schema";
 import { Queue, type QueueOptions } from "bullmq";
 import { Redis } from "ioredis";
 
@@ -6,6 +6,14 @@ export const INGEST_QUEUE = "ingest";
 export const REPLAY_QUEUE = "replay";
 export const EXPERIMENT_QUEUE = "experiments";
 export const EXPLAIN_QUEUE = "explain";
+export const FEEDBACK_QUEUE = "feedback";
+
+/** End-user feedback from `POST /v1/feedback`; the worker upserts it. */
+export interface FeedbackJob {
+  projectId: string;
+  feedback: FeedbackInput;
+  receivedAt: number;
+}
 
 /** An uploaded experiment; the worker computes its summary and saves it. */
 export interface ExperimentJob {
@@ -101,9 +109,16 @@ export function createIngestQueue(redisUrl: string, opts: Partial<QueueOptions> 
     connection,
     defaultJobOptions: ingestJobOptions,
   });
+  const feedbackQueue = new Queue<FeedbackJob>(FEEDBACK_QUEUE, {
+    connection,
+    defaultJobOptions: ingestJobOptions,
+  });
   return {
     queue,
     connection,
+    enqueueFeedback: async (job: FeedbackJob) => {
+      await feedbackQueue.add("feedback", job);
+    },
     enqueue: async (job: IngestJob) => {
       await queue.add("batch", job);
     },
@@ -113,6 +128,7 @@ export function createIngestQueue(redisUrl: string, opts: Partial<QueueOptions> 
     },
     close: async () => {
       await experimentQueue.close();
+      await feedbackQueue.close();
       await queue.close();
       connection.disconnect();
     },

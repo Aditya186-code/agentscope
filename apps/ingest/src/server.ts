@@ -20,11 +20,15 @@ const { db, client: sql } = createDb(DATABASE_URL, { max: 10 });
 const ingestQueue = createIngestQueue(REDIS_URL);
 
 const keys = createDbApiKeyResolver(db);
+const feedbackKeys = createDbApiKeyResolver(db, { scope: "feedback" });
 
 // Revocations from the dashboard evict the cached key at once (else: ≤ 60 s TTL).
 const sub = new Redis(REDIS_URL, { maxRetriesPerRequest: null });
 sub.subscribe(KEY_REVOKED_CHANNEL).catch((err) => console.warn("revocation subscribe failed", err));
-sub.on("message", (_channel, keyId: string) => keys.evict(keyId));
+sub.on("message", (_channel, keyId: string) => {
+  keys.evict(keyId);
+  feedbackKeys.evict(keyId);
+});
 
 const app = createApp({
   checks: {
@@ -66,6 +70,12 @@ const app = createApp({
     };
   },
   resolveProjectId: (req) => keys.resolve(bearerToken(req)),
+  enqueueFeedback: ingestQueue.enqueueFeedback,
+  // A feedback key, or a server-side ingest key.
+  resolveFeedbackProjectId: async (req) => {
+    const token = bearerToken(req);
+    return (await feedbackKeys.resolve(token)) ?? (await keys.resolve(token));
+  },
 });
 
 const port = Number(INGEST_PORT);

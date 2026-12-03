@@ -73,6 +73,7 @@ A queue of runs for a human to judge, one at a time. Fill it from a run's page (
 
 - failed runs from the last 24 h
 - runs that scored under 50% in online scoring in the last 7 days
+- runs your end users gave a thumbs down in the last 7 days (see [End-user feedback](sdk.md#end-user-feedback))
 - a random sample from the last 24 h
 
 A run is only queued once.

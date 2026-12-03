@@ -136,6 +136,7 @@ export function ReviewActions({
 const SOURCES = {
   failed: "Failed runs (last 24 h)",
   low: "Low online scores (last 7 days)",
+  thumbs_down: "Thumbs down from users (last 7 days)",
   sample: "Random sample (last 24 h)",
 };
 

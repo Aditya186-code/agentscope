@@ -47,6 +47,7 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 ## Other
 
 - OTLP Claude dialects (`claude_code.*`, `anthropic.*`) live in `apps/ingest/src/otlp/map.ts`; user docs `docs/guide/claude.md`.
+- End-user feedback: `POST /v1/feedback` (ingest, CORS, feedback/ingest keys) → `feedback` queue → worker `saveFeedback` (`packages/db/src/feedback.ts`); trace page `FeedbackChip`; review source `thumbs_down`; SDK `@agentscope/sdk/feedback`.
 - Retention / GDPR: `packages/db/src/retention.ts` (`purgeTraces`, `applyRetention`, derived-row cleanup), `SpanStore.deleteTraces` in both stores, worker hourly sweep, Settings → Privacy forms.
 - `docs/guide/tutorial.md` ↔ `e2e/tests/tutorial.spec.ts` (same steps; mock agent + `examples/support-agent/evals/refunds.jsonl`; change them together).
 - `e2e/tests/*.spec.ts` + `helpers.ts` (`signUp`, `createKey`, `sendTrace`, `waitForTrace`, `row`); `teardown.ts` deletes e2e-* users.

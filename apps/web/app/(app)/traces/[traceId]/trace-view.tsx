@@ -89,6 +89,7 @@ export function TraceView({
   issues = [],
   scores = [],
   review = null,
+  feedback = [],
   initialWhy = false,
 }: {
   traceId: string;
@@ -98,6 +99,8 @@ export function TraceView({
   replayOf?: string | null;
   /** Agent Issues detected in this trace. */
   issues?: { id: string; title: string; label: string }[];
+  /** End-user feedback (POST /v1/feedback): 0–1 each, newest first. */
+  feedback?: { value: number; comment: string | null; user: string }[];
   /** Online scoring results (0–1). */
   scores?: { rule: string; score: number; reason: string | null; judgedBy: string }[];
   /** This run in the review queue: pending, or the verdict it got. */
@@ -339,6 +342,7 @@ export function TraceView({
             {s.rule} {Math.round(s.score * 100)}%
           </span>
         ))}
+        {feedback.length > 0 && <FeedbackChip feedback={feedback} />}
         <ReviewChip traceId={traceId} review={review} />
         {replayOf && (
           <Link
@@ -829,5 +833,30 @@ function ReviewChip({
     >
       Review later
     </button>
+  );
+}
+
+/** "👍 2 👎 1" from end users; the comments show on hover. */
+function FeedbackChip({
+  feedback,
+}: {
+  feedback: { value: number; comment: string | null; user: string }[];
+}) {
+  const up = feedback.filter((f) => f.value >= 0.5).length;
+  const down = feedback.length - up;
+  const notes = feedback
+    .filter((f) => f.comment)
+    .slice(0, 5)
+    .map((f) => `${f.value >= 0.5 ? "👍" : "👎"} ${f.user || "anonymous"}: ${f.comment}`);
+  return (
+    <span
+      id="trace-feedback"
+      title={["User feedback", ...notes].join("\n")}
+      className={`text-[11px] px-2 py-0.5 rounded-full border tabular ${down ? "border-error text-error" : "border-ok text-ok"}`}
+    >
+      {up ? `👍 ${up}` : ""}
+      {up && down ? " " : ""}
+      {down ? `👎 ${down}` : ""}
+    </span>
   );
 }

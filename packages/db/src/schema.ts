@@ -19,7 +19,8 @@ import type { IssueKind } from "./issue-detect.ts";
 
 const tz = { withTimezone: true } as const;
 
-export type ApiKeyScope = "ingest" | "read";
+/** ingest: send spans · read: Read API / MCP · feedback: only POST /v1/feedback (safe in a browser). */
+export type ApiKeyScope = "ingest" | "read" | "feedback";
 
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -554,5 +555,26 @@ export const reviewItems = pgTable(
   (t) => [
     uniqueIndex("review_items_project_trace_idx").on(t.projectId, t.traceId),
     index("review_items_queue_idx").on(t.projectId, t.status, t.queuedAt),
+  ],
+);
+
+/** End-user feedback (thumbs / score + comment) on a trace; one row per trace and end user. */
+export const feedback = pgTable(
+  "feedback",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    traceId: text("trace_id").notNull(),
+    /** End user's id, "" when anonymous (so the primary key works). */
+    endUserId: text("end_user_id").notNull().default(""),
+    /** 0–1; thumbs up = 1, down = 0. */
+    value: doublePrecision("value").notNull(),
+    comment: text("comment"),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.traceId, t.endUserId] }),
+    index("feedback_project_created_idx").on(t.projectId, t.createdAt),
   ],
 );

@@ -15,6 +15,7 @@ What AgentScope stores, how secrets are protected, and the knobs you have. Self-
 
 - **Ingest** keys send spans and run CI evals. They can't read traces.
 - **Read-only** keys use the read API and MCP server. They can't send data.
+- **Feedback** keys can only send end-user feedback (`POST /v1/feedback`). They're meant to be public, in your frontend's code; the worst someone can do with one is add feedback to your runs. Revoke and replace it if that happens.
 
 So the key in your agent's environment can't read your traces, and the key you give a coding agent can't write.
 

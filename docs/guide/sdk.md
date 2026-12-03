@@ -189,6 +189,37 @@ try {
 - LLM calls are counted even in traces that sampling skipped.
 - Without a `budget`, nothing changes. This is the only place the SDK throws on purpose, and you have to opt in.
 
+## End-user feedback
+
+Let your users rate answers (thumbs up/down, a score, a comment) and see it on the run.
+
+1. In your backend, return the trace id with the answer:
+
+   ```ts
+   const { answer, traceId } = await scope.trace("support-agent", { userId }, async (span) => ({
+     answer: await runAgent(question),
+     traceId: span.traceId,
+   }));
+   ```
+
+2. Create a **Feedback** key (Settings → API keys). It can only send feedback, so it's safe in browser code.
+3. In your frontend:
+
+   ```ts
+   import { sendFeedback } from "@agentscope/sdk/feedback"; // tiny, browser-safe, no Node APIs
+
+   await sendFeedback({
+     endpoint: "https://ingest.your-agentscope.example",
+     key: "as_live_…", // the feedback key
+     traceId,
+     score: "down", // "up", "down" or 0–1
+     comment: "It refunded the wrong order",
+     userId: currentUser.id, // optional; their next rating of this run replaces this one
+   });
+   ```
+
+`sendFeedback` resolves `true` when accepted and never throws. The run's page shows **👍 n 👎 n**, with the comments on hover. The review queue can pull in every run with a thumbs down (**Thumbs down from users**). A server-side ingest key works for `POST /v1/feedback` too. See [Ingest API](ingest-api.md#post-v1feedback).
+
 ## Errors
 
 When a span's callback throws (or an Anthropic call rejects), `errorMessage` is built by `describeError(err)`:

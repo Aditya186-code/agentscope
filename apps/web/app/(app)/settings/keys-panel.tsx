@@ -5,11 +5,13 @@ import { fmtAgo } from "@/lib/format";
 import { createKeyAction, revokeKeyAction } from "../actions";
 import { CopyField, Snippet } from "../snippet";
 
+type Scope = "ingest" | "read" | "feedback";
+
 interface Key {
   id: string;
   name: string;
   prefix: string;
-  scope: "ingest" | "read";
+  scope: Scope;
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
@@ -30,10 +32,10 @@ export function KeysPanel({
   const [created, setCreated] = useState<{
     key: string;
     name: string;
-    scope: "ingest" | "read";
+    scope: Scope;
   } | null>(null);
   const [name, setName] = useState("");
-  const [scope, setScope] = useState<"ingest" | "read">("ingest");
+  const [scope, setScope] = useState<Scope>("ingest");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -77,11 +79,12 @@ export function KeysPanel({
         <select
           id="key-scope"
           value={scope}
-          onChange={(e) => setScope(e.target.value as "ingest" | "read")}
+          onChange={(e) => setScope(e.target.value as Scope)}
           className="h-9 px-2 rounded-md bg-surface border border-line focus:border-accent outline-none"
         >
           <option value="ingest">Ingest (send traces, CI evals)</option>
           <option value="read">Read-only (API, MCP)</option>
+          <option value="feedback">Feedback (public, for your frontend)</option>
         </select>
         <button
           type="submit"
@@ -96,6 +99,8 @@ export function KeysPanel({
       {created &&
         (created.scope === "read" ? (
           <NewReadKey created={created} appUrl={appUrl} onDone={() => setCreated(null)} />
+        ) : created.scope === "feedback" ? (
+          <NewFeedbackKey created={created} endpoint={endpoint} onDone={() => setCreated(null)} />
         ) : (
           <NewKey created={created} endpoint={endpoint} onDone={() => setCreated(null)} />
         ))}
@@ -127,7 +132,7 @@ export function KeysPanel({
                     <td className="px-4 py-2.5 font-medium">{k.name}</td>
                     <td className="py-2.5 pr-4 font-mono text-[12px]">{k.prefix}…</td>
                     <td className="py-2.5 pr-4 text-[12px] text-muted">
-                      {k.scope === "read" ? "read-only" : "ingest"}
+                      {k.scope === "read" ? "read-only" : k.scope}
                     </td>
                     <td className="py-2.5 pr-4">{fmtAgo(k.createdAt, now)}</td>
                     <td className="py-2.5 pr-4">
@@ -241,6 +246,35 @@ function NewReadKey({
         Replace <code className="font-mono">/path/to/agentscope</code> with your checkout. API:{" "}
         <code className="font-mono">curl -H "Authorization: Bearer …" {appUrl}/api/v1/issues</code>
       </p>
+      <button type="button" onClick={onDone} className="self-start text-muted hover:text-fg">
+        I've saved it
+      </button>
+    </div>
+  );
+}
+
+/** A feedback key is safe to ship in browser code: it can only send end-user feedback. */
+function NewFeedbackKey({
+  created,
+  endpoint,
+  onDone,
+}: {
+  created: { key: string; name: string };
+  endpoint: string;
+  onDone: () => void;
+}) {
+  const call = `sendFeedback({ endpoint: "${endpoint}", key: "${created.key}", traceId, score: "up" })`;
+  return (
+    <div className="flex flex-col gap-3 border border-accent rounded-lg p-4 bg-accent-soft">
+      <div className="flex flex-col gap-1">
+        <h3 className="font-semibold">Feedback key "{created.name}" created</h3>
+        <p className="text-muted">
+          Safe to put in your frontend: it can only send thumbs up/down and comments to{" "}
+          <code className="font-mono">POST /v1/feedback</code>. Copy it now; it isn't shown again.
+        </p>
+      </div>
+      <CopyField value={created.key} label="API key" />
+      <CopyField value={call} label="From @agentscope/sdk/feedback" />
       <button type="button" onClick={onDone} className="self-start text-muted hover:text-fg">
         I've saved it
       </button>

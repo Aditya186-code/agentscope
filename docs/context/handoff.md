@@ -53,7 +53,7 @@ In priority order:
 
 Done since: #26 Claude Code / Agent SDK / Claude Platform OTel, and retention + delete a user's data (Settings → Privacy).
 
-1. Public-key browser feedback endpoint (thumbs up/down from the customer's frontend).
+1. (done) Browser feedback endpoint.
 2. AgentScope skill file for Claude Code (points at the MCP server).
 3. Tool-use evaluators; full-text search over inputs/outputs.
 

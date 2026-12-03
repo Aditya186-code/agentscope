@@ -213,6 +213,8 @@ describe("POST /v1/traces", () => {
     getDataset: async () => null,
     getBaseline: async () => null,
     resolveProjectId: async (req) => (req.headers.get("authorization") ? "p1" : null),
+    enqueueFeedback: async () => {},
+    resolveFeedbackProjectId: async () => null,
   });
   const auth = { authorization: "Bearer as_live_x" };
 

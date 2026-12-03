@@ -1,4 +1,10 @@
-import { ISSUE_KINDS, issuesForTrace, onlineScoresForTrace, reviewForTrace } from "@agentscope/db";
+import {
+  feedbackForTrace,
+  ISSUE_KINDS,
+  issuesForTrace,
+  onlineScoresForTrace,
+  reviewForTrace,
+} from "@agentscope/db";
 import { notFound } from "next/navigation";
 import { db, store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
@@ -15,11 +21,12 @@ export default async function TracePage({
 }) {
   const [{ traceId }, { span, why }] = await Promise.all([params, searchParams]);
   const { project } = await requireContext();
-  const [rows, issues, scores, review] = await Promise.all([
+  const [rows, issues, scores, review, feedback] = await Promise.all([
     store.getTraceSpans(project.projectId, traceId),
     issuesForTrace(db, project.projectId, traceId),
     onlineScoresForTrace(db, project.projectId, traceId),
     reviewForTrace(db, project.projectId, traceId),
+    feedbackForTrace(db, project.projectId, traceId),
   ]);
   if (rows.length === 0) notFound();
 
@@ -60,6 +67,7 @@ export default async function TracePage({
         judgedBy,
       }))}
       issues={issues.map((i) => ({ id: i.id, title: i.title, label: ISSUE_KINDS[i.kind].label }))}
+      feedback={feedback.map((f) => ({ value: f.value, comment: f.comment, user: f.endUserId }))}
     />
   );
 }
