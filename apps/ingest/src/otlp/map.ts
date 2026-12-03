@@ -2,10 +2,14 @@ import { IngestEvent, type SpanType } from "@agentscope/schema";
 import type { AnyValue, ExportTraceServiceRequest, KeyValue, OtlpSpan } from "./types.ts";
 
 /**
- * Maps OTLP spans to AgentScope span events, reading the OpenTelemetry GenAI
- * semantic conventions (still "Development" status, so several generations of
- * attribute names are accepted: gen_ai.input.messages, gen_ai.prompt.N.*,
- * gen_ai.usage.prompt_tokens, …). Unknown attributes are kept as span attributes.
+ * Maps OTLP spans to AgentScope span events. Reads the OpenTelemetry GenAI semantic
+ * conventions (still "Development", so several generations of names are accepted) and
+ * the other dialects frameworks emit:
+ *   - OpenInference (Arize Phoenix, LlamaIndex, CrewAI, OpenAI Agents via openinference):
+ *     openinference.span.kind, llm.input_messages.N.message.*, llm.token_count.*
+ *   - Vercel AI SDK: ai.generateText(.doGenerate), ai.toolCall, ai.prompt*, ai.usage.*
+ *   - OpenLLMetry / Traceloop: gen_ai.prompt.N.*, traceloop.span.kind, traceloop.entity.*
+ * Unknown attributes are kept as span attributes.
  */
 
 type Attrs = Record<string, unknown>;
@@ -59,15 +63,99 @@ export function nanosToIso(ns: string | number | undefined): string | null {
 const LLM_OPS = new Set(["chat", "text_completion", "generate_content", "completion"]);
 const AGENT_OPS = new Set(["invoke_agent", "create_agent"]);
 
-function spanType(a: Attrs, isRoot: boolean): SpanType {
+/** OpenInference span kinds. CHAIN / GUARDRAIL / EVALUATOR fall through to the default. */
+const OI_KINDS: Record<string, SpanType> = {
+  LLM: "llm",
+  TOOL: "tool",
+  AGENT: "agent",
+  RETRIEVER: "retrieval",
+  EMBEDDING: "retrieval",
+  RERANKER: "retrieval",
+};
+const TRACELOOP_KINDS: Record<string, SpanType> = {
+  workflow: "agent",
+  agent: "agent",
+  tool: "tool",
+};
+
+/** Vercel AI SDK operation: "ai.generateText.doGenerate", "ai.toolCall", "ai.streamText", … */
+const vercelOp = (a: Attrs, name: string | undefined) => {
+  const op = str(a["ai.operationId"]) ?? name;
+  return op?.startsWith("ai.") ? op : undefined;
+};
+
+function spanType(a: Attrs, isRoot: boolean, name: string | undefined): SpanType {
   const op = str(first(a, "gen_ai.operation.name", "llm.request.type"));
   if (op && LLM_OPS.has(op)) return "llm";
   if (op === "execute_tool") return "tool";
   if (op && AGENT_OPS.has(op)) return "agent";
+  const oi = OI_KINDS[String(a["openinference.span.kind"] ?? "").toUpperCase()];
+  if (oi) return oi;
+  const tl = TRACELOOP_KINDS[String(a["traceloop.span.kind"] ?? "")];
+  if (tl) return tl;
+  const v = vercelOp(a, name);
+  if (v) {
+    // Only the inner provider call is an LLM span; the outer ai.generateText wraps it (and
+    // repeats its usage), so counting both would double the cost.
+    if (/\.do(Generate|Stream)$/.test(v)) return "llm";
+    if (v === "ai.toolCall") return "tool";
+    if (v.startsWith("ai.embed")) return "retrieval";
+    return isRoot ? "agent" : "custom";
+  }
   if (op === "embeddings" || a["db.system"] || a["retrieval.documents"]) return "retrieval";
-  if (first(a, "gen_ai.request.model", "gen_ai.response.model")) return "llm";
-  if (first(a, "gen_ai.tool.name", "mcp.method.name")) return "tool";
+  if (first(a, "gen_ai.request.model", "gen_ai.response.model", "llm.model_name")) return "llm";
+  if (first(a, "gen_ai.tool.name", "mcp.method.name", "tool.name")) return "tool";
   return isRoot ? "agent" : "custom";
+}
+
+/**
+ * OpenInference messages: llm.input_messages.0.message.role / .content, multi-part
+ * .message.contents.N.message_content.text, and .message.tool_calls.N.tool_call.function.*.
+ */
+function oiMessages(a: Attrs, prefix: string) {
+  type Msg = { role?: string; content?: unknown; parts: string[]; tools: Record<number, Attrs> };
+  const rows: Record<number, Msg> = {};
+  const head = `${prefix}.`;
+  for (const [k, v] of Object.entries(a)) {
+    if (!k.startsWith(head)) continue;
+    const m = k
+      .slice(head.length)
+      .match(
+        /^(\d+)\.message\.(role|content|contents\.(\d+)\.message_content\.text|tool_calls\.(\d+)\.tool_call\.function\.(name|arguments))$/,
+      );
+    if (!m) continue;
+    rows[Number(m[1])] ??= { parts: [], tools: {} };
+    const row = rows[Number(m[1])] as Msg;
+    if (m[2] === "role") row.role = String(v);
+    else if (m[2] === "content") row.content = json(v);
+    else if (m[3] !== undefined) row.parts[Number(m[3])] = String(v);
+    else if (m[4] !== undefined && m[5]) {
+      row.tools[Number(m[4])] ??= {};
+      (row.tools[Number(m[4])] as Attrs)[m[5]] = m[5] === "arguments" ? json(v) : v;
+    }
+  }
+  const list = Object.keys(rows)
+    .map(Number)
+    .sort((x, y) => x - y)
+    .map((i) => {
+      const r = rows[i] as Msg;
+      const tools = Object.values(r.tools);
+      return {
+        role: r.role ?? "user",
+        content: r.content ?? (r.parts.length ? r.parts.filter(Boolean).join("\n") : ""),
+        ...(tools.length ? { tool_calls: tools } : {}),
+      };
+    });
+  return list.length ? list : undefined;
+}
+
+/** Vercel AI SDK output: the text and/or tool calls of the response. */
+function vercelOutput(a: Attrs) {
+  const text = a["ai.response.text"];
+  const tools = json(a["ai.response.toolCalls"]);
+  if (text === undefined && tools === undefined) return json(a["ai.response.object"]);
+  if (tools === undefined) return text;
+  return { ...(text !== undefined ? { text } : {}), tool_calls: tools };
 }
 
 /** gen_ai.prompt.0.role / gen_ai.prompt.0.content … → [{role, content}] (OpenLLMetry style). */
@@ -107,8 +195,94 @@ function eventMessages(s: OtlpSpan) {
   return { input: input.length ? input : undefined, output: output.length ? output : undefined };
 }
 
-const CONSUMED =
-  /^(gen_ai\.(prompt|completion)\.\d+\.|gen_ai\.(input|output)\.messages$|gen_ai\.system_instructions$|gen_ai\.tool\.call\.(arguments|result)$|gen_ai\.usage\.|gen_ai\.request\.model$|gen_ai\.response\.model$|gen_ai\.(system|provider\.name)$|(user|enduser|session)\.id$|gen_ai\.conversation\.id$|input\.value$|output\.value$)/;
+const CONSUMED = new RegExp(
+  [
+    String.raw`gen_ai\.(prompt|completion)\.\d+\.`,
+    String.raw`gen_ai\.(input|output)\.messages$`,
+    String.raw`gen_ai\.system_instructions$`,
+    String.raw`gen_ai\.tool\.call\.(arguments|result)$`,
+    String.raw`gen_ai\.usage\.`,
+    String.raw`gen_ai\.(request|response)\.model$`,
+    String.raw`gen_ai\.(system|provider\.name)$`,
+    String.raw`(user|enduser|session)\.id$`,
+    String.raw`gen_ai\.conversation\.id$`,
+    String.raw`(input|output)\.(value|mime_type)$`,
+    // OpenInference
+    String.raw`llm\.(input|output)_messages\.`,
+    String.raw`llm\.token_count\.`,
+    String.raw`llm\.(model_name|provider|system)$`,
+    // Vercel AI SDK
+    String.raw`ai\.prompt(\.|$)`,
+    String.raw`ai\.response\.(text|toolCalls|object)$`,
+    String.raw`ai\.toolCall\.(args|result|name)$`,
+    String.raw`ai\.usage\.`,
+    String.raw`ai\.model\.(id|provider)$`,
+    String.raw`ai\.telemetry\.metadata\.(userId|sessionId)$`,
+    // OpenLLMetry / Traceloop
+    String.raw`traceloop\.entity\.(input|output)$`,
+    String.raw`traceloop\.association\.properties\.(user_id|session_id)$`,
+  ]
+    .map((p) => `^${p}`)
+    .join("|"),
+);
+
+/** "anthropic.messages" (Vercel) / "ANTHROPIC" (OpenInference) → "anthropic". */
+function provider(a: Attrs): string | undefined {
+  const p = str(
+    first(
+      a,
+      "gen_ai.provider.name",
+      "gen_ai.system",
+      "llm.provider",
+      "llm.system",
+      "ai.model.provider",
+    ),
+  );
+  return p?.toLowerCase().split(".")[0];
+}
+
+/**
+ * Token usage in AgentScope's (Anthropic's) shape, where promptTokens excludes cached
+ * tokens. OpenInference and the Vercel AI SDK report the total prompt including cache
+ * reads/writes, so those are subtracted.
+ */
+function readUsage(a: Attrs) {
+  const gPrompt = num(first(a, "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens"));
+  const gCompletion = num(first(a, "gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens"));
+  if (gPrompt !== undefined || gCompletion !== undefined)
+    return {
+      promptTokens: gPrompt ?? 0,
+      completionTokens: gCompletion ?? 0,
+      cacheReadTokens:
+        num(
+          first(a, "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_read_input_tokens"),
+        ) ?? 0,
+      cacheWriteTokens:
+        num(
+          first(
+            a,
+            "gen_ai.usage.cache_creation.input_tokens",
+            "gen_ai.usage.cache_creation_input_tokens",
+          ),
+        ) ?? 0,
+    };
+  const total = num(
+    first(a, "llm.token_count.prompt", "ai.usage.inputTokens", "ai.usage.promptTokens"),
+  );
+  const completion = num(
+    first(a, "llm.token_count.completion", "ai.usage.outputTokens", "ai.usage.completionTokens"),
+  );
+  if (total === undefined && completion === undefined) return undefined;
+  const read =
+    num(first(a, "llm.token_count.prompt_details.cache_read", "ai.usage.cachedInputTokens")) ?? 0;
+  const write = num(a["llm.token_count.prompt_details.cache_write"]) ?? 0;
+  return {
+    promptTokens: Math.max((total ?? 0) - read - write, 0),
+    completionTokens: completion ?? 0,
+    cacheReadTokens: read,
+    cacheWriteTokens: write,
+  };
+}
 
 function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
   const a = attrs(s.attributes);
@@ -117,25 +291,43 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
   const start = nanosToIso(s.startTimeUnixNano);
   if (!id || !traceId || !start || /^0+$/.test(id) || /^0+$/.test(traceId)) return [];
   const parentId = s.parentSpanId && !/^0+$/.test(s.parentSpanId) ? s.parentSpanId : null;
-  const type = spanType(a, parentId === null);
+  const type = spanType(a, parentId === null, s.name);
   const ev = eventMessages(s);
 
   let input: unknown;
   let output: unknown;
   if (type === "tool") {
-    input = json(first(a, "gen_ai.tool.call.arguments", "input.value"));
-    output = json(first(a, "gen_ai.tool.call.result", "output.value"));
+    input = json(
+      first(
+        a,
+        "gen_ai.tool.call.arguments",
+        "ai.toolCall.args",
+        "input.value",
+        "traceloop.entity.input",
+      ),
+    );
+    output = json(
+      first(
+        a,
+        "gen_ai.tool.call.result",
+        "ai.toolCall.result",
+        "output.value",
+        "traceloop.entity.output",
+      ),
+    );
   } else {
     const messages =
       json(a["gen_ai.input.messages"]) ??
       indexed(a, "gen_ai.prompt") ??
+      oiMessages(a, "llm.input_messages") ??
+      json(a["ai.prompt.messages"]) ??
       ev.input ??
-      json(a["input.value"]);
+      json(first(a, "ai.prompt", "input.value", "traceloop.entity.input"));
     const system = json(a["gen_ai.system_instructions"]);
     if (type === "llm" && messages !== undefined) {
       // Shape it like an Anthropic request so the inspector (and replay) can read it.
       input = {
-        model: str(a["gen_ai.request.model"]),
+        model: str(first(a, "gen_ai.request.model", "llm.model_name", "ai.model.id")),
         ...(system !== undefined ? { system } : {}),
         messages,
         ...(num(a["gen_ai.request.max_tokens"])
@@ -149,32 +341,24 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
     output =
       json(a["gen_ai.output.messages"]) ??
       indexed(a, "gen_ai.completion") ??
+      oiMessages(a, "llm.output_messages") ??
+      vercelOutput(a) ??
       ev.output ??
-      json(a["output.value"]);
+      json(first(a, "output.value", "traceloop.entity.output"));
   }
 
-  const model = str(first(a, "gen_ai.response.model", "gen_ai.request.model"))?.slice(0, 128);
-  const prompt = num(first(a, "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens"));
-  const completion = num(first(a, "gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens"));
-  const cacheRead = num(
-    first(a, "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_read_input_tokens"),
-  );
-  const cacheWrite = num(
+  const model = str(
     first(
       a,
-      "gen_ai.usage.cache_creation.input_tokens",
-      "gen_ai.usage.cache_creation_input_tokens",
+      "gen_ai.response.model",
+      "gen_ai.request.model",
+      "llm.model_name",
+      "ai.response.model",
+      "ai.model.id",
     ),
-  );
-  const usage =
-    prompt !== undefined || completion !== undefined
-      ? {
-          promptTokens: prompt ?? 0,
-          completionTokens: completion ?? 0,
-          cacheReadTokens: cacheRead ?? 0,
-          cacheWriteTokens: cacheWrite ?? 0,
-        }
-      : undefined;
+  )?.slice(0, 128);
+  // Usage only on LLM spans: agent/workflow spans often repeat their children's totals.
+  const usage = type === "llm" ? readUsage(a) : undefined;
 
   const exception = (s.events ?? []).find((e) => e.name === "exception");
   const ex = exception ? attrs(exception.attributes) : {};
@@ -198,7 +382,10 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
   }
 
   const name =
-    (type === "tool" ? (str(a["gen_ai.tool.name"]) ?? s.name) : s.name)?.slice(0, 256) || "span";
+    (type === "tool"
+      ? (str(first(a, "gen_ai.tool.name", "tool.name", "ai.toolCall.name")) ?? s.name)
+      : (str(a["traceloop.entity.name"]) ?? s.name)
+    )?.slice(0, 256) || "span";
   const end = nanosToIso(s.endTimeUnixNano);
   const events: IngestEvent[] = [
     {
@@ -212,9 +399,25 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
         startTime: start,
         input,
         model,
-        provider: str(first(a, "gen_ai.provider.name", "gen_ai.system"))?.slice(0, 64),
-        userId: str(first(a, "user.id", "enduser.id"))?.slice(0, 256),
-        sessionId: str(first(a, "session.id", "gen_ai.conversation.id"))?.slice(0, 256),
+        provider: provider(a)?.slice(0, 64),
+        userId: str(
+          first(
+            a,
+            "user.id",
+            "enduser.id",
+            "ai.telemetry.metadata.userId",
+            "traceloop.association.properties.user_id",
+          ),
+        )?.slice(0, 256),
+        sessionId: str(
+          first(
+            a,
+            "session.id",
+            "gen_ai.conversation.id",
+            "ai.telemetry.metadata.sessionId",
+            "traceloop.association.properties.session_id",
+          ),
+        )?.slice(0, 256),
         tags: [],
         attributes,
       },

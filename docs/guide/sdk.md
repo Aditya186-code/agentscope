@@ -124,7 +124,7 @@ import { wrapOpenAI } from "@agentscope/sdk";
 const openai = wrapOpenAI(new OpenAI(), scope);
 ```
 
-Costs: Claude and common OpenAI models are priced built in (`packages/pricing`). For any other model (Gemini, newer models, self-hosted) or your own contract rate, add a price under **Settings → Model prices**.
+Costs: Claude, common OpenAI models and Gemini 2.5 Pro / Flash are priced built in (`packages/pricing`). For any other model (other Gemini models, newer models, self-hosted) or your own contract rate, add a price under **Settings → Model prices**.
 
 ## `wrapMcpClient(client, scope?)`
 

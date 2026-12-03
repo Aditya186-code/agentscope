@@ -245,3 +245,193 @@ describe("POST /v1/traces", () => {
     expect(bad.status).toBe(400);
   });
 });
+
+/** One resource, one scope, these spans (parents listed first). */
+const req = (...spans: Record<string, unknown>[]) => ({
+  resourceSpans: [{ scopeSpans: [{ spans: spans.map((s) => ({ traceId: T, ...s })) }] }],
+});
+const mapped = (r: ReturnType<typeof req>) => {
+  const { events, rejected } = mapOtlp(r as Parameters<typeof mapOtlp>[0]);
+  expect(rejected).toBe(0);
+  return {
+    starts: events.filter((e) => e.type === "span-start").map((e) => e.span),
+    ends: events.filter((e) => e.type === "span-end").map((e) => e.span),
+  };
+};
+const span = (id: string, name: string, attributes: unknown[], parent?: string) => ({
+  spanId: id.repeat(16).slice(0, 16),
+  ...(parent ? { parentSpanId: parent.repeat(16).slice(0, 16) } : {}),
+  name,
+  startTimeUnixNano: ns(0),
+  endTimeUnixNano: ns(100),
+  attributes,
+});
+
+describe("OTLP dialects", () => {
+  it("OpenInference (Phoenix, LlamaIndex, CrewAI): kinds, messages, tool calls, cached usage", () => {
+    const { starts, ends } = mapped(
+      req(
+        span("a", "Agent.run", [kv("openinference.span.kind", "AGENT"), kv("session.id", "s-1")]),
+        span(
+          "b",
+          "ChatCompletion",
+          [
+            kv("openinference.span.kind", "LLM"),
+            kv("llm.model_name", "gpt-4.1"),
+            kv("llm.provider", "openai"),
+            kv("llm.input_messages.0.message.role", "system"),
+            kv("llm.input_messages.0.message.content", "Be brief."),
+            kv("llm.input_messages.1.message.role", "user"),
+            kv("llm.input_messages.1.message.contents.0.message_content.text", "Weather in"),
+            kv("llm.input_messages.1.message.contents.1.message_content.text", "Rome?"),
+            kv("llm.output_messages.0.message.role", "assistant"),
+            kv("llm.output_messages.0.message.tool_calls.0.tool_call.function.name", "weather"),
+            kv(
+              "llm.output_messages.0.message.tool_calls.0.tool_call.function.arguments",
+              '{"city":"Rome"}',
+            ),
+            kv("llm.token_count.prompt", 1000),
+            kv("llm.token_count.completion", 20),
+            kv("llm.token_count.prompt_details.cache_read", 800),
+            kv("llm.invocation_parameters", '{"temperature":0}'),
+          ],
+          "a",
+        ),
+        span(
+          "c",
+          "weather",
+          [
+            kv("openinference.span.kind", "TOOL"),
+            kv("tool.name", "weather"),
+            kv("input.value", '{"city":"Rome"}'),
+            kv("output.value", "18C"),
+          ],
+          "a",
+        ),
+        span("d", "retrieve", [kv("openinference.span.kind", "RETRIEVER")], "a"),
+      ),
+    );
+    expect(starts.map((s) => s.type)).toEqual(["agent", "llm", "tool", "retrieval"]);
+    expect(starts[0]?.sessionId).toBe("s-1");
+    expect(starts[1]).toMatchObject({
+      model: "gpt-4.1",
+      provider: "openai",
+      input: {
+        model: "gpt-4.1",
+        messages: [
+          { role: "system", content: "Be brief." },
+          { role: "user", content: "Weather in\nRome?" },
+        ],
+      },
+    });
+    // the raw message keys aren't copied into attributes; other ones are kept
+    expect(Object.keys(starts[1]?.attributes ?? {})).toEqual([
+      "openinference.span.kind",
+      "llm.invocation_parameters",
+    ]);
+    expect(ends[1]).toMatchObject({
+      output: [
+        {
+          role: "assistant",
+          tool_calls: [{ name: "weather", arguments: { city: "Rome" } }],
+        },
+      ],
+      // 1000 prompt tokens include 800 cache reads
+      usage: { promptTokens: 200, cacheReadTokens: 800, completionTokens: 20 },
+    });
+    expect(starts[2]).toMatchObject({ name: "weather", input: { city: "Rome" } });
+    expect(ends[2]?.output).toBe("18C");
+  });
+
+  it("Vercel AI SDK: only doGenerate is an LLM call (no double cost), tool calls, metadata", () => {
+    const usage = [kv("ai.usage.inputTokens", 500), kv("ai.usage.outputTokens", 40)];
+    const { starts, ends } = mapped(
+      req(
+        span("a", "ai.generateText", [
+          kv("ai.operationId", "ai.generateText"),
+          kv("ai.model.id", "claude-sonnet-5-5"),
+          kv("ai.model.provider", "anthropic.messages"),
+          kv("ai.prompt", '{"prompt":"Plan a trip"}'),
+          kv("ai.response.text", "Rome it is"),
+          kv("ai.telemetry.metadata.userId", "u-9"),
+          ...usage,
+        ]),
+        span(
+          "b",
+          "ai.generateText.doGenerate",
+          [
+            kv("ai.operationId", "ai.generateText.doGenerate"),
+            kv("ai.model.id", "claude-sonnet-5-5"),
+            kv("ai.model.provider", "anthropic.messages"),
+            kv(
+              "ai.prompt.messages",
+              '[{"role":"user","content":[{"type":"text","text":"Plan a trip"}]}]',
+            ),
+            kv("ai.response.toolCalls", '[{"toolName":"search","args":{"q":"Rome"}}]'),
+            kv("ai.usage.cachedInputTokens", 100),
+            ...usage,
+          ],
+          "a",
+        ),
+        span(
+          "c",
+          "ai.toolCall",
+          [
+            kv("ai.operationId", "ai.toolCall"),
+            kv("ai.toolCall.name", "search"),
+            kv("ai.toolCall.args", '{"q":"Rome"}'),
+            kv("ai.toolCall.result", '["Rome, Italy"]'),
+          ],
+          "a",
+        ),
+      ),
+    );
+    expect(starts.map((s) => [s.name, s.type])).toEqual([
+      ["ai.generateText", "agent"],
+      ["ai.generateText.doGenerate", "llm"],
+      ["search", "tool"],
+    ]);
+    expect(starts[0]).toMatchObject({ userId: "u-9", input: { prompt: "Plan a trip" } });
+    expect(ends[0]?.usage).toBeUndefined(); // the wrapper repeats its child's usage
+    expect(ends[0]?.output).toBe("Rome it is");
+    expect(starts[1]).toMatchObject({
+      provider: "anthropic",
+      model: "claude-sonnet-5-5",
+      input: { model: "claude-sonnet-5-5", messages: [{ role: "user" }] },
+    });
+    expect(ends[1]).toMatchObject({
+      usage: { promptTokens: 400, cacheReadTokens: 100, completionTokens: 40 },
+      output: { tool_calls: [{ toolName: "search" }] },
+    });
+    expect(starts[2]?.input).toEqual({ q: "Rome" });
+    expect(ends[2]?.output).toEqual(["Rome, Italy"]);
+  });
+
+  it("OpenLLMetry / Traceloop: workflow + task kinds, entity input/output, association ids", () => {
+    const { starts, ends } = mapped(
+      req(
+        span("a", "support.workflow", [
+          kv("traceloop.span.kind", "workflow"),
+          kv("traceloop.entity.name", "support"),
+          kv("traceloop.entity.input", '{"inputs":{"q":"refund?"}}'),
+          kv("traceloop.entity.output", '{"outputs":"done"}'),
+          kv("traceloop.association.properties.user_id", "u-3"),
+          kv("traceloop.association.properties.session_id", "chat-3"),
+        ]),
+        span("b", "lookup.task", [kv("traceloop.span.kind", "task")], "a"),
+        span("c", "refund.tool", [kv("traceloop.span.kind", "tool")], "a"),
+      ),
+    );
+    expect(starts.map((s) => [s.name, s.type])).toEqual([
+      ["support", "agent"],
+      ["lookup.task", "custom"],
+      ["refund.tool", "tool"],
+    ]);
+    expect(starts[0]).toMatchObject({
+      userId: "u-3",
+      sessionId: "chat-3",
+      input: { inputs: { q: "refund?" } },
+    });
+    expect(ends[0]?.output).toEqual({ outputs: "done" });
+  });
+});
