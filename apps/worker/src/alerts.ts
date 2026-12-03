@@ -4,8 +4,11 @@ import {
   alertMetricValue,
   decideAlert,
   deliverAlert,
+  digestDue,
+  digestMessage,
   isEventMetric,
   type OverviewPoint,
+  SPIKE_BASELINE_DAYS,
 } from "@agentscope/db";
 
 export interface AlertDeps {
@@ -13,11 +16,13 @@ export interface AlertDeps {
   /** Totals for one project over [since, until). */
   totals: (projectId: string, since: Date, until: Date) => Promise<OverviewPoint>;
   projectName: (projectId: string) => Promise<string>;
+  /** Open agent issues (daily digest). */
+  openIssues?: (projectId: string) => Promise<number>;
   url: (rule: AlertRule) => string;
   record: (
     rule: AlertRule,
     o: {
-      kind: "fired" | "resolved";
+      kind: "fired" | "resolved" | "digest";
       value: number | null;
       message: string;
       delivered: boolean;
@@ -34,21 +39,68 @@ export interface AlertDeps {
  * One pass over every enabled metric rule: compute its window, decide, notify.
  * Rules sharing a project + window share one query. Never throws per rule.
  */
-export async function checkAlerts(d: AlertDeps): Promise<{ fired: number; resolved: number }> {
+export async function checkAlerts(
+  d: AlertDeps,
+): Promise<{ fired: number; resolved: number; digests: number }> {
   const now = d.now?.() ?? new Date();
   const rules = (await d.rules()).filter((r) => !isEventMetric(r.metric));
   const cache = new Map<string, Promise<OverviewPoint>>();
+  /** Totals for [now - fromMin, now - toMin), shared by rules asking for the same range. */
+  const totals = (projectId: string, fromMin: number, toMin = 0) => {
+    const key = `${projectId}:${fromMin}:${toMin}`;
+    let hit = cache.get(key);
+    if (!hit) {
+      const at = (min: number) => new Date(now.getTime() - min * 60_000);
+      hit = d.totals(projectId, at(fromMin), at(toMin));
+      cache.set(key, hit);
+    }
+    return hit;
+  };
   let fired = 0;
   let resolved = 0;
+  let digests = 0;
+  const app = d.appUrl?.replace(/\/$/, "");
   for (const rule of rules) {
     try {
-      const key = `${rule.projectId}:${rule.windowMinutes}`;
-      if (!cache.has(key))
-        cache.set(
-          key,
-          d.totals(rule.projectId, new Date(now.getTime() - rule.windowMinutes * 60_000), now),
+      if (rule.metric === "daily_digest") {
+        if (!digestDue(rule, now)) continue;
+        const [today, yesterday, openIssues, project] = await Promise.all([
+          totals(rule.projectId, 1440),
+          totals(rule.projectId, 2880, 1440),
+          d.openIssues?.(rule.projectId) ?? 0,
+          d.projectName(rule.projectId),
+        ]);
+        const message = digestMessage({
+          project,
+          today,
+          yesterday,
+          openIssues,
+          url: app ? `${app}/overview` : undefined,
+        });
+        const delivered = await deliverAlert(
+          rule.channel,
+          d.url(rule),
+          {
+            text: message,
+            rule: rule.name,
+            metric: rule.metric,
+            value: today.traces,
+            kind: "digest",
+          },
+          d.fetch,
         );
-      const value = alertMetricValue(rule, await (cache.get(key) as Promise<OverviewPoint>));
+        await d.record(rule, { kind: "digest", value: today.traces, message, delivered, now });
+        digests++;
+        continue;
+      }
+      const w = rule.windowMinutes;
+      const value = alertMetricValue(
+        rule,
+        await totals(rule.projectId, w),
+        rule.metric === "cost_spike"
+          ? await totals(rule.projectId, w + SPIKE_BASELINE_DAYS * 1440, w)
+          : undefined,
+      );
       const decision = decideAlert(rule, value, now);
       if (decision === "none") {
         await d.touch(rule, value, now);
@@ -60,7 +112,7 @@ export async function checkAlerts(d: AlertDeps): Promise<{ fired: number; resolv
         kind,
         value,
         project: await d.projectName(rule.projectId),
-        url: d.appUrl ? `${d.appUrl.replace(/\/$/, "")}/overview` : undefined,
+        url: app ? `${app}/overview` : undefined,
       });
       const delivered = await deliverAlert(
         rule.channel,
@@ -77,7 +129,7 @@ export async function checkAlerts(d: AlertDeps): Promise<{ fired: number; resolv
       );
     }
   }
-  return { fired, resolved };
+  return { fired, resolved, digests };
 }
 
 export interface ScoreDropDeps {

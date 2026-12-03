@@ -163,9 +163,10 @@ export default async function SettingsPage() {
             <h2 className="text-[14px] font-semibold">Alerts</h2>
             <p className="text-muted max-w-[65ch]">
               Get a Slack message (or a JSON webhook) when error rate, p95 duration, cost or trace
-              volume crosses a threshold, checked every minute, or when an eval&apos;s score drops
-              against the previous run of its dataset. A firing alert repeats at most hourly and
-              sends a ✅ when it recovers.
+              volume crosses a threshold, or when cost per trace jumps above its 7-day normal
+              (checked every minute), or when an eval&apos;s score drops against the previous run of
+              its dataset. A firing alert repeats at most hourly and sends a ✅ when it recovers. A
+              daily digest sums up the last 24 hours.
             </p>
           </div>
           <AlertsPanel
@@ -176,7 +177,7 @@ export default async function SettingsPage() {
                 id: r.id,
                 name: r.name,
                 condition:
-                  r.metric === "new_issue"
+                  r.metric === "new_issue" || r.metric === "daily_digest"
                     ? label
                     : r.metric === "score_drop"
                       ? `${label} > ${th}`
@@ -196,7 +197,13 @@ export default async function SettingsPage() {
                 <li key={e.id} className="flex gap-2">
                   <span className="text-faint w-16 shrink-0">{fmtAgo(e.createdAt)}</span>
                   <span className="truncate">
-                    {e.kind === "fired" ? "🚨" : e.kind === "resolved" ? "✅" : "🔔"}{" "}
+                    {e.kind === "fired"
+                      ? "🚨"
+                      : e.kind === "resolved"
+                        ? "✅"
+                        : e.kind === "digest"
+                          ? "📊"
+                          : "🔔"}{" "}
                     {e.message.split("\n")[0]}
                     {!e.delivered && <span className="text-error"> (not delivered)</span>}
                   </span>

@@ -12,9 +12,15 @@ export const ALERT_METRICS: Record<AlertMetric, { label: string; unit: string }>
   cost_usd: { label: "Cost", unit: "$" },
   p95_ms: { label: "p95 duration", unit: "ms" },
   traces: { label: "Trace volume", unit: "traces" },
+  cost_spike: { label: "Cost per trace spike", unit: "× normal" },
   score_drop: { label: "Eval score drop", unit: "pts" },
   new_issue: { label: "New or regressed agent issue", unit: "" },
+  daily_digest: { label: "Daily digest", unit: "" },
 };
+
+/** How far back "normal" goes for cost_spike. */
+export const SPIKE_BASELINE_DAYS = 7;
+const DAY_MS = 86_400_000;
 
 /** Rules that fire on an event (experiment saved, issue detected), not on a window. */
 export const isEventMetric = (m: AlertMetric) => m === "score_drop" || m === "new_issue";
@@ -126,10 +132,14 @@ export async function listAlertEvents(db: Db, projectId: string, limit = 20) {
 
 // ── evaluation (pure) ───────────────────────────────────────────────────────
 
-/** The rule's metric from an overview of its window; null = not enough data to judge. */
+/**
+ * The rule's metric from an overview of its window; null = not enough data to judge.
+ * cost_spike also needs `baseline`: the totals of the 7 days before the window.
+ */
 export function alertMetricValue(
   rule: Pick<AlertRule, "metric" | "minTraces">,
   t: OverviewPoint,
+  baseline?: OverviewPoint,
 ): number | null {
   switch (rule.metric) {
     case "error_rate":
@@ -140,8 +150,14 @@ export function alertMetricValue(
       return t.costUsd;
     case "traces":
       return t.traces;
+    case "cost_spike": {
+      if (!baseline || t.traces < Math.max(rule.minTraces, 1) || baseline.traces === 0) return null;
+      const normal = baseline.costUsd / baseline.traces;
+      return normal > 0 ? t.costUsd / t.traces / normal : null;
+    }
     case "score_drop":
     case "new_issue":
+    case "daily_digest":
       return null; // event rules: evaluated when an experiment is saved / an issue is found
   }
 }
@@ -173,8 +189,11 @@ export function formatAlertValue(metric: AlertMetric, v: number | null): string 
       return `$${v < 1 ? v.toFixed(4) : v.toFixed(2)}`;
     case "p95_ms":
       return v < 1000 ? `${Math.round(v)} ms` : `${(v / 1000).toFixed(1)} s`;
+    case "cost_spike":
+      return `${v.toFixed(1)}× normal`;
     case "traces":
     case "new_issue":
+    case "daily_digest":
       return String(Math.round(v));
   }
 }
@@ -198,6 +217,38 @@ export function alertMessage(o: {
         ? `✅ Resolved: ${o.rule.name} (${o.project}) is back to ${v}${window} (threshold ${th}).`
         : `🚨 ${o.rule.name} (${o.project}): ${label} is ${v}${window}, above ${th}.`;
   return [head, o.detail, o.url].filter(Boolean).join("\n");
+}
+
+/** Is a digest due? A new rule sends one right away, then one every 24 h. */
+export function digestDue(rule: Pick<AlertRule, "lastFiredAt">, now: Date): boolean {
+  return !rule.lastFiredAt || now.getTime() - rule.lastFiredAt.getTime() >= DAY_MS - 60_000;
+}
+
+const change = (now: number, before: number) => {
+  if (before === 0) return now === 0 ? "" : " (new)";
+  const pct = Math.round(((now - before) / before) * 100);
+  return pct === 0 ? " (same)" : ` (${pct > 0 ? "+" : ""}${pct}%)`;
+};
+
+/** The daily digest: the last 24 h vs the 24 h before, plus open issues. */
+export function digestMessage(o: {
+  project: string;
+  today: OverviewPoint;
+  yesterday: OverviewPoint;
+  openIssues: number;
+  url?: string;
+}): string {
+  const { today: t, yesterday: y } = o;
+  const err = (p: OverviewPoint) => (p.traces ? p.errors / p.traces : 0);
+  const lines = [
+    `📊 AgentScope daily digest: ${o.project}`,
+    `• ${t.traces} traces${change(t.traces, y.traces)}`,
+    `• ${formatAlertValue("error_rate", err(t))} errors (was ${formatAlertValue("error_rate", err(y))})`,
+    `• ${formatAlertValue("cost_usd", t.costUsd)} spent${change(t.costUsd, y.costUsd)}`,
+    `• p95 ${formatAlertValue("p95_ms", t.p95Ms)} (was ${formatAlertValue("p95_ms", y.p95Ms)})`,
+    `• ${o.openIssues} open agent issue${o.openIssues === 1 ? "" : "s"}`,
+  ];
+  return [...lines, o.url].filter(Boolean).join("\n");
 }
 
 /** POSTs to Slack (`{text}`) or a generic webhook (JSON). 5 s timeout; never throws. */
@@ -230,14 +281,19 @@ export async function recordAlert(
   db: Db,
   rule: AlertRule,
   o: {
-    kind: "fired" | "resolved" | "test";
+    kind: "fired" | "resolved" | "test" | "digest";
     value: number | null;
     message: string;
     delivered: boolean;
     now: Date;
   },
 ) {
-  if (o.kind !== "test")
+  if (o.kind === "digest")
+    await db
+      .update(alertRules)
+      .set({ lastFiredAt: o.now, lastCheckedAt: o.now })
+      .where(eq(alertRules.id, rule.id));
+  else if (o.kind !== "test")
     await db
       .update(alertRules)
       .set({

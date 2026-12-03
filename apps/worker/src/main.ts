@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import {
   alertUrl,
+  countOpenIssues,
   createClickHouse,
   createDb,
   createSpanStore,
@@ -226,15 +227,17 @@ setInterval(async () => {
     totals: async (projectId, since, until) =>
       (await store.getOverview(projectId, { since, until, bucketSeconds: 86_400 })).totals,
     projectName,
+    openIssues: (projectId) => countOpenIssues(db, projectId),
     url: (rule) => alertUrl(rule),
     record: (rule, o) => recordAlert(db, rule, o),
     touch: (rule, v, now) => touchAlertRule(db, rule, v, now),
     appUrl: APP_URL,
   }).catch((err) => {
     console.warn("alert check failed", err);
-    return { fired: 0, resolved: 0 };
+    return { fired: 0, resolved: 0, digests: 0 };
   });
-  if (r.fired || r.resolved) console.log(`alerts: ${r.fired} fired, ${r.resolved} resolved`);
+  if (r.fired || r.resolved || r.digests)
+    console.log(`alerts: ${r.fired} fired, ${r.resolved} resolved, ${r.digests} digests`);
 }, 60_000).unref();
 
 // Online scoring: finished runs are judged in the background (bounded, never blocks the scan).

@@ -26,6 +26,13 @@ const METRICS = {
   p95_ms: { label: "p95 duration above", unit: "ms", scale: 1, def: 10_000, window: true },
   cost_usd: { label: "Cost above", unit: "$", scale: 1, def: 5, window: true },
   traces: { label: "Trace volume above", unit: "traces", scale: 1, def: 1000, window: true },
+  cost_spike: {
+    label: "Cost per trace above normal by",
+    unit: "× the last 7 days",
+    scale: 1,
+    def: 3,
+    window: true,
+  },
   score_drop: {
     label: "Eval score drops by more than",
     unit: "pts",
@@ -40,7 +47,16 @@ const METRICS = {
     def: 0,
     window: false,
   },
+  daily_digest: {
+    label: "Every day: send a digest",
+    unit: "",
+    scale: 1,
+    def: 0,
+    window: false,
+  },
 } as const;
+/** Metrics with no threshold to type in. */
+const NO_THRESHOLD = new Set<Metric>(["new_issue", "daily_digest"]);
 type Metric = keyof typeof METRICS;
 
 export function AlertsPanel({ rules }: { rules: AlertRuleView[] }) {
@@ -58,7 +74,11 @@ export function AlertsPanel({ rules }: { rules: AlertRuleView[] }) {
     start(async () => {
       const res = await createAlertRuleAction({
         name:
-          metric === "new_issue" ? "Agent issues" : m.label.replace(/ (above|by more than)$/, ""),
+          metric === "new_issue"
+            ? "Agent issues"
+            : metric === "daily_digest"
+              ? "Daily digest"
+              : m.label.replace(/ (above|by more than|above normal by)$/, ""),
         metric,
         threshold: Number(threshold) * m.scale,
         windowMinutes: Number(windowMin) || 15,
@@ -157,7 +177,7 @@ export function AlertsPanel({ rules }: { rules: AlertRuleView[] }) {
                 ))}
               </select>
             </label>
-            {metric !== "new_issue" && (
+            {!NO_THRESHOLD.has(metric) && (
               <label className="flex flex-col gap-1" htmlFor="alert-threshold">
                 <span className="text-[12px] text-muted">Threshold ({m.unit})</span>
                 <input

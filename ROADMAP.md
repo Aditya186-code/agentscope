@@ -104,6 +104,6 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
   - **Agent Issues**: detectors for loops, stuck agents, swallowed tool errors, step-limit hits, cost spikes; grouped like Sentry issues, linked to replay + datasets
   - **"Why did this fail?"** Claude assistant that points at the failing step and pre-fills a replay fix
   - **Replay v2**: batch replay as an experiment / CI gate
-  - Cost + loop alerts, opt-in SDK budget guard (done: `budget` on traces, `BudgetExceededError`); AgentScope MCP server + public API (done)
+  - Cost + loop alerts (done: cost-per-trace spike vs 7-day normal, daily digest), opt-in SDK budget guard (done: `budget` on traces, `BudgetExceededError`); AgentScope MCP server + public API (done)
   - Harden provider-key storage before launch (a competitor's 2026 breach forced key rotation): KMS/envelope keys, key-use audit log
   - OTel GenAI attribute mapping on ingest; pricing for non-Claude models
