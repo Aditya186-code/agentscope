@@ -14,7 +14,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "db:create-key": "tsx --env-file-if-exists=../../.env src/scripts/create-key.ts",
-    "db:backfill-clickhouse": "tsx --env-file-if-exists=../../.env src/scripts/backfill-clickhouse.ts"
+    "db:backfill-clickhouse": "tsx --env-file-if-exists=../../.env src/scripts/backfill-clickhouse.ts",
+    "db:rotate-provider-keys": "tsx --env-file-if-exists=../../.env src/scripts/rotate-provider-keys.ts"
   },
   "dependencies": {
     "@agentscope/pricing": "workspace:*",

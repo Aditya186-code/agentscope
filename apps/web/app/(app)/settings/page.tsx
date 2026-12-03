@@ -8,6 +8,7 @@ import {
   listApiKeys,
   listProviderKeys,
   listScoreRules,
+  providerKeyMode,
   unpricedModels,
 } from "@agentscope/db";
 import type { Metadata } from "next";
@@ -35,6 +36,8 @@ export default async function SettingsPage() {
     listScoreRules(db, project.projectId),
   ]);
   const anthropic = providerKeys.find((k) => k.provider === "anthropic");
+  const envKeys = providerKeyMode() === "env";
+  const hasKey = envKeys ? !!process.env.ANTHROPIC_API_KEY : !!anthropic;
   const endpoint = process.env.AGENTSCOPE_PUBLIC_INGEST_URL ?? "http://localhost:4000";
 
   return (
@@ -76,22 +79,38 @@ export default async function SettingsPage() {
           <div className="flex flex-col gap-1">
             <h2 className="text-[14px] font-semibold">Model provider</h2>
             <p className="text-muted max-w-[65ch]">
-              Replays re-run your agent&apos;s LLM calls with this key, billed to your Anthropic
-              account. It&apos;s encrypted at rest (AES-256-GCM), only decrypted by the worker when
-              a replay runs, and never shown again.
+              Replays, &quot;Why did this fail?&quot; and online judges call Claude with this key,
+              billed to your Anthropic account. It&apos;s encrypted at rest (AES-256-GCM, bound to
+              this project), only decrypted by the worker when it needs it, and never shown again.
             </p>
           </div>
-          <ProviderKeyPanel
-            current={
-              anthropic
-                ? {
-                    last4: anthropic.last4,
-                    baseUrl: anthropic.baseUrl,
-                    updatedAt: anthropic.updatedAt.toISOString(),
-                  }
-                : null
-            }
-          />
+          {envKeys ? (
+            <p className="text-[13px] bg-surface border border-line rounded-lg px-4 py-3">
+              This server uses its own Anthropic key for every project (
+              <code className="font-mono">AGENTSCOPE_PROVIDER_KEYS=env</code>
+              ), so no project keys are stored.{" "}
+              {hasKey ? (
+                <span className="text-ok">The server key is set.</span>
+              ) : (
+                <span className="text-warn">
+                  ANTHROPIC_API_KEY isn&apos;t set on the worker: replay, explanations and judges
+                  are off.
+                </span>
+              )}
+            </p>
+          ) : (
+            <ProviderKeyPanel
+              current={
+                anthropic
+                  ? {
+                      last4: anthropic.last4,
+                      baseUrl: anthropic.baseUrl,
+                      updatedAt: anthropic.updatedAt.toISOString(),
+                    }
+                  : null
+              }
+            />
+          )}
         </section>
 
         <section className="flex flex-col gap-3">
@@ -120,7 +139,7 @@ export default async function SettingsPage() {
             </p>
           </div>
           <ScoreRulesPanel
-            hasKey={!!anthropic}
+            hasKey={hasKey}
             agents={facets.names}
             rules={scoreRules.map((r) => ({
               id: r.id,

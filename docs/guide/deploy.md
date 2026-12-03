@@ -83,7 +83,7 @@ GitHub sign-in (optional): create an OAuth app with the callback `<BETTER_AUTH_U
 
 - [ ] **Secrets are random and not reused:** `BETTER_AUTH_SECRET` (≥ 32 chars), `AGENTSCOPE_ENCRYPTION_KEY` (`openssl rand -base64 32`), and the database passwords. Store them as platform secrets, never in the image or the repo.
 - [ ] **`BETTER_AUTH_URL` is the exact public dashboard URL** (scheme + host, no trailing slash). If it is wrong, logins fail with origin errors and OAuth callbacks break.
-- [ ] **Back up `AGENTSCOPE_ENCRYPTION_KEY`.** If you lose or change it, every stored provider key (used for replays) is unreadable and users must re-enter them. Without it set, the key is derived from `BETTER_AUTH_SECRET`, so rotating that secret has the same effect. Web and worker must have the same value.
+- [ ] **Back up `AGENTSCOPE_ENCRYPTION_KEY`.** If you lose or change it, every stored provider key (used for replays) is unreadable and users must re-enter them. Without it set, the key is derived from `BETTER_AUTH_SECRET`, so rotating that secret has the same effect. Web and worker must have the same value. To rotate it, see [Security](security.md#rotating-the-encryption-key).
 - [ ] **`AGENTSCOPE_PUBLIC_INGEST_URL`** is the URL users' SDKs reach. It is shown in Settings.
 - [ ] **TLS** is terminated in front of web and ingest. Postgres, Redis and ClickHouse are not public.
 - [ ] **Redis** uses `noeviction` and is persistent (AOF), so queued spans survive a restart.
@@ -98,23 +98,25 @@ GitHub sign-in (optional): create an OAuth app with the callback `<BETTER_AUTH_U
 
 ## Environment variables
 
-| Variable                                   | Used by                             | Required             | Notes                                                                                         |
-| ------------------------------------------ | ----------------------------------- | -------------------- | --------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                             | ingest, worker, web, migrate        | yes                  | Postgres URL. Add `?sslmode=require` for managed Postgres.                                    |
-| `REDIS_URL`                                | ingest, worker, web                 | yes                  | Queue + key-revocation pub/sub. `rediss://` for TLS, `?family=6` on Fly private networking.   |
-| `CLICKHOUSE_URL`                           | worker, web, migrate                | no                   | `http(s)://user:pass@host:port/db`. Unset → spans stored in Postgres. Ingest doesn't need it. |
-| `SPAN_STORE`                               | worker, web                         | no                   | `postgres` forces the Postgres span store even when `CLICKHOUSE_URL` is set.                  |
-| `BETTER_AUTH_SECRET`                       | web (+ worker if no encryption key) | yes                  | Signs sessions. ≥ 32 random chars.                                                            |
-| `BETTER_AUTH_URL`                          | web                                 | yes                  | Public dashboard URL, e.g. `https://agentscope.example.com`.                                  |
-| `AGENTSCOPE_ENCRYPTION_KEY`                | web, worker                         | strongly recommended | 32 bytes, base64. Encrypts provider API keys at rest. Must match on web and worker.           |
-| `AGENTSCOPE_PUBLIC_INGEST_URL`             | web                                 | recommended          | Ingest URL shown in Settings (default `http://localhost:4000`).                               |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | web                                 | no                   | Turn on GitHub sign-in when both are set.                                                     |
-| `INGEST_PORT`                              | ingest                              | no                   | Listen port, default 4000.                                                                    |
-| `PORT`, `HOSTNAME`                         | web                                 | no                   | Set in the image (`3000`, `0.0.0.0`).                                                         |
-| `WORKER_HEALTH_PORT`                       | worker                              | no                   | Serves `GET /health` on this port when set.                                                   |
-| `AGENTSCOPE_DISABLE_SIGNUP`                | web                                 | no                   | `true` closes sign-up (existing users can still sign in).                                     |
-| `WORKER_CONCURRENCY`                       | worker                              | no                   | Ingest job concurrency, default 64.                                                           |
-| `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` | compose only                        | yes (compose)        | Passwords for the bundled databases.                                                          |
-| `WEB_HOST_PORT`, `INGEST_HOST_PORT`        | compose only                        | no                   | Host ports (default 3000 / 4000).                                                             |
+| Variable                                   | Used by                             | Required             | Notes                                                                                                                 |
+| ------------------------------------------ | ----------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                             | ingest, worker, web, migrate        | yes                  | Postgres URL. Add `?sslmode=require` for managed Postgres.                                                            |
+| `REDIS_URL`                                | ingest, worker, web                 | yes                  | Queue + key-revocation pub/sub. `rediss://` for TLS, `?family=6` on Fly private networking.                           |
+| `CLICKHOUSE_URL`                           | worker, web, migrate                | no                   | `http(s)://user:pass@host:port/db`. Unset → spans stored in Postgres. Ingest doesn't need it.                         |
+| `SPAN_STORE`                               | worker, web                         | no                   | `postgres` forces the Postgres span store even when `CLICKHOUSE_URL` is set.                                          |
+| `BETTER_AUTH_SECRET`                       | web (+ worker if no encryption key) | yes                  | Signs sessions. ≥ 32 random chars.                                                                                    |
+| `BETTER_AUTH_URL`                          | web                                 | yes                  | Public dashboard URL, e.g. `https://agentscope.example.com`.                                                          |
+| `AGENTSCOPE_ENCRYPTION_KEY`                | web, worker                         | strongly recommended | 32 bytes, base64. Encrypts provider API keys at rest. Must match on web and worker.                                   |
+| `AGENTSCOPE_ENCRYPTION_KEY_PREVIOUS`       | web, worker                         | during a rotation    | Old key(s), comma-separated, so existing secrets still decrypt until `pnpm db:rotate-provider-keys` re-encrypts them. |
+| `AGENTSCOPE_PROVIDER_KEYS`                 | web, worker                         | no                   | `env` = store no project keys; every project uses the server's `ANTHROPIC_API_KEY`.                                   |
+| `AGENTSCOPE_PUBLIC_INGEST_URL`             | web                                 | recommended          | Ingest URL shown in Settings (default `http://localhost:4000`).                                                       |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | web                                 | no                   | Turn on GitHub sign-in when both are set.                                                                             |
+| `INGEST_PORT`                              | ingest                              | no                   | Listen port, default 4000.                                                                                            |
+| `PORT`, `HOSTNAME`                         | web                                 | no                   | Set in the image (`3000`, `0.0.0.0`).                                                                                 |
+| `WORKER_HEALTH_PORT`                       | worker                              | no                   | Serves `GET /health` on this port when set.                                                                           |
+| `AGENTSCOPE_DISABLE_SIGNUP`                | web                                 | no                   | `true` closes sign-up (existing users can still sign in).                                                             |
+| `WORKER_CONCURRENCY`                       | worker                              | no                   | Ingest job concurrency, default 64.                                                                                   |
+| `POSTGRES_PASSWORD`, `CLICKHOUSE_PASSWORD` | compose only                        | yes (compose)        | Passwords for the bundled databases.                                                                                  |
+| `WEB_HOST_PORT`, `INGEST_HOST_PORT`        | compose only                        | no                   | Host ports (default 3000 / 4000).                                                                                     |
 
 SDK side (in your agent, not the server): `AGENTSCOPE_API_KEY`, `AGENTSCOPE_ENDPOINT`.
