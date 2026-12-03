@@ -42,6 +42,11 @@ export interface ViewSpan {
   tags: string[];
 }
 
+/** Row height in px (h-8); the virtualized tree relies on it. */
+const ROW_H = 32;
+/** Extra rows rendered above/below the viewport. */
+const OVERSCAN = 12;
+
 interface Row {
   span: ViewSpan;
   depth: number;
@@ -110,21 +115,30 @@ export function TraceView({
         childrenOf.set(s.parentId, list);
       } else roots.push(s);
     }
-    const starts = spans.map((s) => s.start).filter((n): n is number => n != null);
-    const ends = spans.map((s) => s.end ?? s.start).filter((n): n is number => n != null);
-    const t0 = starts.length ? Math.min(...starts) : 0;
-    const t1 = ends.length ? Math.max(...ends) : t0;
+    // Loops, not Math.min(...array): spread hits the argument limit on huge traces.
+    let t0 = Number.POSITIVE_INFINITY;
+    let t1 = Number.NEGATIVE_INFINITY;
+    for (const s of spans) {
+      if (s.start != null) t0 = Math.min(t0, s.start);
+      const e = s.end ?? s.start;
+      if (e != null) t1 = Math.max(t1, e);
+    }
+    if (!Number.isFinite(t0)) t0 = 0;
+    if (!Number.isFinite(t1)) t1 = t0;
     return { childrenOf, roots, t0, total: Math.max(t1 - t0, 1) };
   }, [spans]);
 
   const rows = useMemo(() => {
+    // Iterative depth-first walk: deep traces can't overflow the stack.
     const out: Row[] = [];
-    const walk = (s: ViewSpan, depth: number) => {
+    const stack: [ViewSpan, number][] = roots.map((r) => [r, 0] as [ViewSpan, number]).reverse();
+    while (stack.length) {
+      const [s, depth] = stack.pop() as [ViewSpan, number];
       const kids = childrenOf.get(s.id) ?? [];
       out.push({ span: s, depth, hasChildren: kids.length > 0 });
-      if (!collapsed.has(s.id)) for (const k of kids) walk(k, depth + 1);
-    };
-    for (const r of roots) walk(r, 0);
+      if (!collapsed.has(s.id))
+        for (let i = kids.length - 1; i >= 0; i--) stack.push([kids[i] as ViewSpan, depth + 1]);
+    }
     return out;
   }, [childrenOf, roots, collapsed]);
 
@@ -149,12 +163,45 @@ export function TraceView({
     });
   }, []);
 
+  // Virtualized list: only rows in (or near) the viewport are rendered, so a
+  // 10k-span trace opens and navigates as fast as a small one. Rows are ROW_H tall.
   const listRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ top: 0, height: 1200 });
   useEffect(() => {
-    listRef.current
-      ?.querySelector(`[data-id="${CSS.escape(selectedId)}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [selectedId]);
+    const el = listRef.current;
+    if (!el) return;
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setView({ top: el.scrollTop, height: el.clientHeight }));
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener("scroll", update);
+      ro.disconnect();
+    };
+  }, []);
+  const selectedIndex = rows.findIndex((r) => r.span.id === selectedId);
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || selectedIndex < 0) return;
+    const head = headRef.current?.offsetHeight ?? 0;
+    const top = head + selectedIndex * ROW_H;
+    if (top - head < el.scrollTop) el.scrollTop = top - head;
+    else if (top + ROW_H > el.scrollTop + el.clientHeight)
+      el.scrollTop = top + ROW_H - el.clientHeight;
+  }, [selectedIndex]);
+  const headH = headRef.current?.offsetHeight ?? 33;
+  const first = Math.max(0, Math.floor((view.top - headH) / ROW_H) - OVERSCAN);
+  const last = Math.min(
+    rows.length,
+    Math.ceil((view.top - headH + view.height) / ROW_H) + OVERSCAN,
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -298,7 +345,10 @@ export function TraceView({
           className="lg:flex-1 min-w-0 overflow-auto border-b lg:border-b-0 lg:border-r border-line max-h-[50vh] lg:max-h-none"
         >
           <div className="min-w-[620px]">
-            <div className="grid grid-cols-[minmax(220px,38%)_1fr_84px] gap-3 px-4 py-2 text-[11px] uppercase tracking-wider text-faint sticky top-0 bg-bg z-10 border-b border-line">
+            <div
+              ref={headRef}
+              className="grid grid-cols-[minmax(220px,38%)_1fr_84px] gap-3 px-4 py-2 text-[11px] uppercase tracking-wider text-faint sticky top-0 bg-bg z-10 border-b border-line"
+            >
               <span>Span</span>
               <span className="flex justify-between font-mono normal-case tracking-normal">
                 <span>0</span>
@@ -307,7 +357,8 @@ export function TraceView({
               </span>
               <span className="text-right">Time</span>
             </div>
-            {rows.map(({ span: s, depth, hasChildren }) => {
+            <div style={{ height: first * ROW_H }} aria-hidden />
+            {rows.slice(first, last).map(({ span: s, depth, hasChildren }) => {
               const left = s.start != null ? ((s.start - t0) / total) * 100 : 0;
               const dur = s.start != null && s.end != null ? s.end - s.start : null;
               const width = dur != null ? Math.max((dur / total) * 100, 0.4) : 0.4;
@@ -368,6 +419,7 @@ export function TraceView({
                 </div>
               );
             })}
+            <div style={{ height: (rows.length - last) * ROW_H }} aria-hidden />
           </div>
         </div>
 
