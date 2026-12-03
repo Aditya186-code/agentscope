@@ -481,3 +481,36 @@ export const onlineScores = pgTable(
     index("online_scores_rule_time_idx").on(t.ruleId, t.createdAt),
   ],
 );
+
+/** Batch replay: one edit (e.g. a new system prompt) replayed over many runs. */
+export const replayBatches = pgTable(
+  "replay_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** Where the runs came from: "prompt:<version>" or "issue:<id>". */
+    source: text("source").notNull(),
+    edits: jsonb("edits").notNull().$type<{ system?: string; model?: string }>(),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [index("replay_batches_project_idx").on(t.projectId, t.createdAt)],
+);
+
+export const replayBatchItems = pgTable(
+  "replay_batch_items",
+  {
+    batchId: uuid("batch_id")
+      .notNull()
+      .references(() => replayBatches.id, { onDelete: "cascade" }),
+    originalTraceId: text("original_trace_id").notNull(),
+    spanId: text("span_id").notNull(),
+    replayTraceId: text("replay_trace_id").notNull(),
+    /** Set once the replay finished (null = still running). */
+    verdict: text("verdict"),
+    detail: text("detail"),
+  },
+  (t) => [primaryKey({ columns: [t.batchId, t.replayTraceId] })],
+);

@@ -12,6 +12,7 @@ export * from "./model-prices.ts";
 export * from "./online-scores.ts";
 export * from "./prompt-version.ts";
 export * from "./provider-keys.ts";
+export * from "./replay-batches.ts";
 export * from "./schema.ts";
 export * from "./span-store.ts";
 export * from "./store-factory.ts";

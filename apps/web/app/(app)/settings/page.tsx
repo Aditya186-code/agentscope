@@ -57,6 +57,7 @@ export default async function SettingsPage() {
             </p>
           </div>
           <KeysPanel
+            now={Date.now()}
             endpoint={endpoint}
             appUrl={process.env.BETTER_AUTH_URL ?? "http://localhost:3000"}
             keys={keys.map((k) => ({

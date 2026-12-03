@@ -120,7 +120,8 @@ export async function runReplayJob(job: ReplayJob, deps: ReplayDeps): Promise<Re
               model: String(step.request.model ?? ""),
               input: step.request,
               tags: [],
-              attributes: {},
+              // Marks replayed calls so they don't count as production prompt versions.
+              attributes: { replay: "1" },
             },
           },
           {

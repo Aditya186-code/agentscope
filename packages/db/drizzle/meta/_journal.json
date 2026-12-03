@@ -71,6 +71,13 @@
       "when": 1796260806681,
       "tag": "0009_api_key_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796262005828,
+      "tag": "0010_replay_batches",
+      "breakpoints": true
     }
   ]
 }

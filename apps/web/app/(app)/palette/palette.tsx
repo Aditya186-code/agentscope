@@ -61,6 +61,13 @@ export function Palette({
         run: go("/prompts"),
       },
       {
+        id: "go-replays",
+        group: "Go to",
+        title: "Batch replays",
+        keywords: "replay many runs prompt change regression test",
+        run: go("/replays"),
+      },
+      {
         id: "go-overview",
         group: "Go to",
         title: "Overview",

@@ -249,7 +249,8 @@ test("why did this fail: Claude points at the step, replay opens with the fix", 
     await page.locator("tbody tr[data-row]", { hasText: "e2e-replayable" }).click();
     await page.waitForURL(/\/traces\/e2e-replay-/);
 
-    await page.keyboard.press("w");
+    // Click (not the "w" shortcut): a keypress before hydration finishes is lost under load.
+    await page.getByRole("button", { name: /Why did this fail\?|Explain this run/ }).click();
     await expect(page.getByText("The agent looked up an order that doesn't exist.")).toBeVisible({
       timeout: 20_000,
     });

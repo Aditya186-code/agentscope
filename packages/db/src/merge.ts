@@ -93,7 +93,7 @@ function withPromptVersion(
   input: unknown,
   attrs: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
-  if (type !== "llm" || attrs?.[PROMPT_VERSION_ATTR]) return attrs;
+  if (type !== "llm" || attrs?.[PROMPT_VERSION_ATTR] || attrs?.replay) return attrs;
   const v = promptVersion(input);
   return v ? { ...attrs, [PROMPT_VERSION_ATTR]: v } : attrs;
 }

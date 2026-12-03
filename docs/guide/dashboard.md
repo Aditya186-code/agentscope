@@ -65,6 +65,21 @@ Invalid values (unknown status, negative numbers, `range=1y`) are ignored, never
 
 Runs that share a `sessionId` (TS `sessionId`, Python `session_id`, OTel `session.id`) are one conversation. The list shows each session's first message, user, turns, failed turns, tokens, cost and last activity (24h / 7d / 30d). Opening one shows the chat turn by turn: what the user said, what the agent answered, and a link to each run. A turn is flagged **pushback** when the user says the last answer was wrong ("no, that's not what I asked", "still doesn't work") and **asked again** when they repeat nearly the same question. Failed turns link straight to "Why did this fail?". "As trace list" opens the same runs in Traces (`?session=`), and a run that belongs to a session links back to it from its header.
 
+### Batch replays (`/replays`)
+
+Test a prompt change on real traffic before shipping it. Start from **↻ Try an edit** on a Prompts row (runs that used that version) or **↻ Replay runs with a fix** on an issue (that issue's runs). Edit the system prompt (and optionally the model), pick how many recent runs (up to 50), and each run is replayed from its first LLM call with the edit, reusing the original tool results, exactly like a single replay. The batch page fills in live:
+
+| Result   | Meaning                                                                     |
+| -------- | --------------------------------------------------------------------------- |
+| Fixed    | the original run failed; the replay completed                               |
+| Broke    | the original was OK; the replay hit the turn limit                          |
+| Changed  | both completed with a different final answer (open Compare and read it)     |
+| Same     | both completed with the same final answer                                   |
+| Diverged | the replay called a tool the original didn't, so there's no recorded result |
+| Errored  | the replay couldn't run (no key, bad request, model API error)              |
+
+Every row links to the side-by-side compare. Replays call Claude with the project's key, and replayed calls don't count toward the Prompts page stats.
+
 ### Spend less (bottom of Overview)
 
 Looks at the last 7 days of LLM calls (per model and prompt version) and says how to cut the bill, with a monthly $ estimate for each tip:
