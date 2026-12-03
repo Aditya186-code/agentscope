@@ -17,6 +17,7 @@ export function normalizeModel(model: string): string {
   return model
     .trim()
     .toLowerCase()
+    .replace(/\[\d+[km]\]$/, "") // Claude Code: "claude-opus-5-5[1m]"
     .replace(/^(?:anthropic|openai|google|gemini|vertex_ai|models)\//, "")
     .replace(/^models\//, "")
     .replace(/^(?:[a-z]{2,6}\.)?anthropic\./, "")

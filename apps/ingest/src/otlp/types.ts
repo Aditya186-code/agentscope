@@ -22,7 +22,8 @@ export interface OtlpSpan {
   spanId?: string;
   parentSpanId?: string;
   name?: string;
-  kind?: number;
+  /** 1 INTERNAL, 2 SERVER, 3 CLIENT (JSON may use "SPAN_KIND_SERVER"). */
+  kind?: number | string;
   startTimeUnixNano?: string | number;
   endTimeUnixNano?: string | number;
   attributes?: KeyValue[];
