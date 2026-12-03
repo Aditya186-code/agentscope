@@ -7,6 +7,7 @@ import {
   fillBuckets,
   type ListSessionsOptions,
   type ListTracesOptions,
+  type LlmUsageRow,
   type Overview,
   type OverviewOptions,
   type PromptVersionSummary,
@@ -338,6 +339,54 @@ export class ClickHouseSpanStore implements SpanStore {
       tokens: Number(r.tokens ?? 0),
       sampleTraceId: r.sample_trace,
       sampleSpanId: r.sample_span,
+    }));
+  }
+
+  async getLlmUsage(projectId: string, since: Date): Promise<LlmUsageRow[]> {
+    const rows = await this.ch
+      .query({
+        query: `SELECT m AS model, v AS pv, count() AS calls, sum(i) AS inp, sum(o) AS outp,
+                  sum(r_) AS cr, sum(w_) AS cw, min(i + r_ + w_) AS min_prompt, sum(c) AS cost
+                FROM (
+                  SELECT span_id, anyLast(model) AS m,
+                    JSONExtractString(anyLast(attributes), 'prompt.version') AS v,
+                    ifNull(anyLast(prompt_tokens), 0) AS i, ifNull(anyLast(completion_tokens), 0) AS o,
+                    ifNull(anyLast(cache_read_tokens), 0) AS r_, ifNull(anyLast(cache_write_tokens), 0) AS w_,
+                    ifNull(anyLast(cost_usd), 0) AS c, anyLast(end_time) AS et
+                  FROM spans
+                  WHERE project_id = {projectId:String} AND span_id IN (
+                    SELECT span_id FROM spans WHERE project_id = {projectId:String}
+                      AND type = 'llm' AND start_time >= {since:DateTime64(3)})
+                  GROUP BY span_id
+                )
+                WHERE m IS NOT NULL AND et IS NOT NULL
+                GROUP BY m, v ORDER BY cost DESC LIMIT 100`,
+        query_params: { projectId, since: toCh(since) },
+        format: "JSONEachRow",
+      })
+      .then((r) =>
+        r.json<{
+          model: string;
+          pv: string;
+          calls: string | number;
+          inp: string | number;
+          outp: string | number;
+          cr: string | number;
+          cw: string | number;
+          min_prompt: string | number;
+          cost: number;
+        }>(),
+      );
+    return rows.map((r) => ({
+      model: r.model,
+      promptVersion: r.pv || null,
+      calls: Number(r.calls),
+      inputTokens: Number(r.inp),
+      outputTokens: Number(r.outp),
+      cacheReadTokens: Number(r.cr),
+      cacheWriteTokens: Number(r.cw),
+      minPromptTokens: Number(r.min_prompt),
+      costUsd: Number(r.cost ?? 0),
     }));
   }
 

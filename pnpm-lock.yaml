@@ -62,6 +62,9 @@ importers:
       '@agentscope/evals':
         specifier: workspace:*
         version: link:../../packages/evals
+      '@agentscope/pricing':
+        specifier: workspace:*
+        version: link:../../packages/pricing
       '@agentscope/queue':
         specifier: workspace:*
         version: link:../../packages/queue

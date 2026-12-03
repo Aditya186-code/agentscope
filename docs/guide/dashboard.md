@@ -65,6 +65,17 @@ Invalid values (unknown status, negative numbers, `range=1y`) are ignored, never
 
 Runs that share a `sessionId` (TS `sessionId`, Python `session_id`, OTel `session.id`) are one conversation. The list shows each session's first message, user, turns, failed turns, tokens, cost and last activity (24h / 7d / 30d). Opening one shows the chat turn by turn: what the user said, what the agent answered, and a link to each run. A turn is flagged **pushback** when the user says the last answer was wrong ("no, that's not what I asked", "still doesn't work") and **asked again** when they repeat nearly the same question. Failed turns link straight to "Why did this fail?". "As trace list" opens the same runs in Traces (`?session=`), and a run that belongs to a session links back to it from its header.
 
+### Spend less (bottom of Overview)
+
+Looks at the last 7 days of LLM calls (per model and prompt version) and says how to cut the bill, with a monthly $ estimate for each tip:
+
+- **Cache the prompt prefix** (Claude): 20+ calls that all send at least 1,024 prompt tokens, under 30% read from cache. The estimate assumes the shortest prompt of those calls is the shared part, so it's an upper bound on what `cache_control` saves.
+- **Keep the start of the prompt identical** (OpenAI and others that cache automatically): same signal, but the fix is ordering: static content first, per-request data last.
+- **Cache writes are rarely reused**: more tokens written to cache than read back, so you pay the 1.25× write price for nothing (cache expires between calls, or the cached part changes).
+- **Try a smaller model**: 50+ calls on Opus/Fable (→ Sonnet 5.5) or Sonnet (→ Haiku 5.5) with short answers (< 400 output tokens). Always check quality first with a replay or an eval run.
+
+Tips under $1/month are hidden. A table shows cost, cache hit rate and what caching already saved per model. Custom model prices (Settings) are used.
+
 ### Prompts (`/prompts`)
 
 Every LLM call gets a `prompt.version` attribute at ingest: an 8-character hash of its system prompt (Anthropic `system`, OpenAI system/developer messages, Responses `instructions`) and tool definitions. The conversation itself isn't part of it, so the same prompt with different user messages is one version. Set `prompt.version` yourself (e.g. `support-v12`) to name a version; we never overwrite it. The page lists versions used in the last 7 / 30 / 90 days (numbered v1, v2… oldest first) with calls, error rate, average latency, cost and tokens per call, average online score, and the share of runs that hit an issue. Expand a row for the full prompt and tool names; "N runs →" opens those runs in Traces (`?prompt=`).

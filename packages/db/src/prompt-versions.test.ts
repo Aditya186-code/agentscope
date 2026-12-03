@@ -116,4 +116,18 @@ describe.each(stores)("%s prompt versions", (_kind, store) => {
     expect(traces.map((t) => t.traceId)).toEqual(["b", "a"]);
     expect(await store.promptVersionTraceIds(pid, v1)).toEqual(["b", "a"]);
   });
+
+  it("sums LLM usage per model and prompt version", async () => {
+    const rows = await store.getLlmUsage(pid, new Date(base - 60_000));
+    const r = rows.find((x) => x.promptVersion === v1);
+    expect(r).toMatchObject({
+      model: "claude-opus-5-5",
+      calls: 2,
+      inputTokens: 2000,
+      outputTokens: 200,
+      minPromptTokens: 1000,
+    });
+    expect(r?.costUsd).toBeGreaterThan(0);
+    expect(rows).toHaveLength(3);
+  });
 });
