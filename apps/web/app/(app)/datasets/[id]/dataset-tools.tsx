@@ -65,7 +65,7 @@ export function DatasetTools({ datasetId, name }: { datasetId: string; name: str
         <span className="flex items-center gap-1">
           <button
             type="button"
-            className="h-8 px-3 rounded-md bg-error text-white font-medium"
+            className="h-8 px-3 rounded-md bg-error text-on-accent font-medium"
             onClick={() =>
               start(async () => {
                 await deleteDatasetAction(datasetId);

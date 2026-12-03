@@ -119,7 +119,7 @@ export function WhyPanel({
             {view.result.fix.replaySpanId && (
               <button
                 type="button"
-                className="self-start h-8 px-3 rounded-md bg-accent text-white font-medium hover:opacity-90"
+                className="self-start h-8 px-3 rounded-md bg-accent text-on-accent font-medium hover:opacity-90"
                 onClick={() => onReplay(view.result.fix as ReplayFix)}
               >
                 ↻ Replay with this fix

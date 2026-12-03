@@ -60,6 +60,6 @@ export function Dialog({
 export const fieldCls =
   "px-2.5 rounded-md bg-bg border border-line focus:border-accent outline-none text-[13px] placeholder:text-faint";
 export const primaryBtn =
-  "h-8 px-3 rounded-md bg-accent text-white font-medium disabled:opacity-60";
+  "h-8 px-3 rounded-md bg-accent text-on-accent font-medium disabled:opacity-60";
 export const secondaryBtn =
   "h-8 px-3 rounded-md border border-line hover:border-accent hover:text-accent font-medium text-[13px]";

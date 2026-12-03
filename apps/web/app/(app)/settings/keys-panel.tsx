@@ -86,7 +86,7 @@ export function KeysPanel({
         <button
           type="submit"
           disabled={pending}
-          className="h-9 px-4 rounded-md bg-accent text-white font-medium hover:opacity-90 disabled:opacity-60"
+          className="h-9 px-4 rounded-md bg-accent text-on-accent font-medium hover:opacity-90 disabled:opacity-60"
         >
           {pending ? "Creating…" : "Create key"}
         </button>

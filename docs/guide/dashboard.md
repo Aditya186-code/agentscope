@@ -31,6 +31,8 @@ Present on every signed-in page:
 - **Search or jump to…** button: opens the `⌘K` palette.
 - Your email and **Sign out**.
 
+
+**Theme:** the sun/moon button in the header (also on the docs and landing pages) cycles **System → Light → Dark**. The palette has "Theme: light / dark / match system" too. The choice is saved in this browser and applied before the page paints, so there's no flash. **System** follows your OS setting.
 ### Traces list (`/traces`)
 
 Newest traces first, 50 per page, with **Older traces →** / **← Newest** links (cursor pagination). Columns: status dot (red if any span in the trace failed), name and tags, input preview, span count, duration, tokens, cost, start time (relative; hover for the exact time). The whole row is clickable. The list refreshes every 5 s while the tab is visible and you're on the first page.

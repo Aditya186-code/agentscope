@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DOC_PAGES } from "@/lib/docs";
+import { ThemeToggle } from "../theme-toggle";
 import { DocsNav } from "./docs-nav";
 
 export default function DocsLayout({ children }: { children: React.ReactNode }) {
@@ -11,7 +12,8 @@ export default function DocsLayout({ children }: { children: React.ReactNode }) 
           AgentScope
         </Link>
         <span className="text-faint">Docs</span>
-        <Link href="/login" className="ml-auto text-muted hover:text-fg">
+        <ThemeToggle className="ml-auto" />
+        <Link href="/login" className="text-muted hover:text-fg">
           Dashboard →
         </Link>
       </header>

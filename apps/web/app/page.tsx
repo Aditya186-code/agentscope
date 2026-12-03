@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/session";
+import { ThemeToggle } from "./theme-toggle";
 
 export const metadata: Metadata = {
   title: "AgentScope · See every step your AI agents take",
@@ -67,9 +68,10 @@ export default async function Home() {
           <Link href="/login" className="hover:text-fg">
             Sign in
           </Link>
+          <ThemeToggle />
           <Link
             href="/login?mode=signup"
-            className="h-8 px-3 grid place-items-center rounded-md bg-accent text-white font-medium hover:opacity-90"
+            className="h-8 px-3 grid place-items-center rounded-md bg-accent text-on-accent font-medium hover:opacity-90"
           >
             Get started
           </Link>
@@ -90,7 +92,7 @@ export default async function Home() {
             <div className="flex flex-wrap gap-3">
               <Link
                 href="/login?mode=signup"
-                className="h-10 px-5 grid place-items-center rounded-md bg-accent text-white font-medium hover:opacity-90"
+                className="h-10 px-5 grid place-items-center rounded-md bg-accent text-on-accent font-medium hover:opacity-90"
               >
                 Get your first trace
               </Link>

@@ -165,7 +165,7 @@ export function ReplayDialog({
           <button
             type="submit"
             disabled={pending}
-            className="h-8 px-3 rounded-md bg-accent text-white font-medium disabled:opacity-60"
+            className="h-8 px-3 rounded-md bg-accent text-on-accent font-medium disabled:opacity-60"
           >
             {pending ? "Starting…" : changed ? "Replay with changes" : "Replay as is"}
           </button>

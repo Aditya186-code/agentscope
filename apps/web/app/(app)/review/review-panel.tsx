@@ -85,7 +85,7 @@ export function ReviewActions({
           type="button"
           disabled={pending}
           onClick={() => act("good")}
-          className="h-8 px-3 rounded-md font-medium text-white bg-ok disabled:opacity-60"
+          className="h-8 px-3 rounded-md font-medium text-on-accent bg-ok disabled:opacity-60"
         >
           Good<span className={kbd}>g</span>
         </button>
@@ -93,7 +93,7 @@ export function ReviewActions({
           type="button"
           disabled={pending}
           onClick={() => act("bad")}
-          className="h-8 px-3 rounded-md font-medium text-white bg-error disabled:opacity-60"
+          className="h-8 px-3 rounded-md font-medium text-on-accent bg-error disabled:opacity-60"
         >
           Bad<span className={kbd}>b</span>
         </button>
