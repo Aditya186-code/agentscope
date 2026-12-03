@@ -61,6 +61,23 @@ async with scope.span("step") as s: ...
 - `scope.start_span(name, ...)` returns a handle that you end yourself with `handle.end(output=...)` or `handle.end(error=e)`. It does not become the current span.
 - Inputs and outputs are copied to plain JSON when they are recorded. Dataclasses, pydantic models, sets, datetimes and similar types are converted. Circular references become `"[Circular]"`, and anything else becomes its `repr`.
 
+## Agents calling agents (A2A, HTTP)
+
+Pass the trace along and both agents show up as one trace (W3C `traceparent`, compatible with the TypeScript SDK and OpenTelemetry):
+
+```python
+# caller
+with scope.span("ask billing agent", type="tool"):
+    message = {"role": "user", "parts": [{"kind": "text", "text": text}], "metadata": scope.inject({})}
+    send(message)  # or requests.post(url, headers=scope.inject({}))
+
+# callee
+with scope.trace("billing-agent", parent=message["metadata"]):  # or request.headers
+    ...
+```
+
+`parent` takes the string or any mapping with a `traceparent` key. Both agents must send to the same project; the caller's sampling decision wins.
+
 ## Anthropic
 
 ```python

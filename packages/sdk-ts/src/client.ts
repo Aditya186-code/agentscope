@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { calculateCost } from "@agentscope/pricing";
 import type { IngestEventInput, SpanType, ToolCall, UsageInput } from "@agentscope/schema";
 
@@ -65,6 +65,39 @@ export interface SpanOptions {
    * started inside it) is pushed here, sampled or not. The eval CLI uses it for tool scorers.
    */
   toolCalls?: ToolCall[];
+  /**
+   * Only used on traces. Continue a trace started in another process or agent: a W3C
+   * `traceparent` string, or HTTP headers / A2A message metadata that carry one
+   * (see `inject`). Ignored when missing or malformed.
+   */
+  parent?: TraceCarrier;
+}
+
+/** Where a `traceparent` travels: the string itself, HTTP headers, or A2A message metadata. */
+export type TraceCarrier = string | Headers | Record<string, unknown> | null | undefined;
+
+const TRACEPARENT = /^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/;
+/** W3C-compatible ids (32 / 16 lowercase hex), so OpenTelemetry services can join the trace. */
+const newTraceId = () => randomBytes(16).toString("hex");
+const newSpanId = () => randomBytes(8).toString("hex");
+
+/** Reads a W3C traceparent from a string, headers or metadata object. */
+export function parseTraceparent(
+  carrier: TraceCarrier,
+): { traceId: string; spanId: string; sampled: boolean } | null {
+  let v: unknown = carrier;
+  if (typeof Headers !== "undefined" && carrier instanceof Headers) v = carrier.get("traceparent");
+  else if (carrier && typeof carrier === "object") {
+    const key = Object.keys(carrier).find((k) => k.toLowerCase() === "traceparent");
+    v = key ? (carrier as Record<string, unknown>)[key] : undefined;
+  }
+  const m = typeof v === "string" ? v.trim().toLowerCase().match(TRACEPARENT) : null;
+  if (!m || /^0+$/.test(m[1] as string) || /^0+$/.test(m[2] as string)) return null;
+  return {
+    traceId: m[1] as string,
+    spanId: m[2] as string,
+    sampled: (Number.parseInt(m[3] as string, 16) & 1) === 1,
+  };
 }
 
 /** Thrown (only when a trace has a `budget`) before an LLM call that would go over it. */
@@ -216,8 +249,8 @@ export class AgentScope {
     const parent = this.als.getStore();
     const type = opts.type ?? "custom";
     const ctx: Ctx = {
-      traceId: parent?.traceId ?? randomUUID(),
-      spanId: randomUUID(),
+      traceId: parent?.traceId ?? newTraceId(),
+      spanId: newSpanId(),
       sessionId: opts.sessionId ?? parent?.sessionId,
       userId: opts.userId ?? parent?.userId,
       // Children follow their trace's decision.
@@ -315,7 +348,12 @@ export class AgentScope {
     const outer = newTrace ? this.als.getStore()?.toolCalls : undefined;
     const o = outer && !opts.toolCalls ? { ...opts, toolCalls: outer } : opts;
     const start = () => this.startSpan(name, o);
-    const s = newTrace ? this.als.run(undefined as unknown as Ctx, start) : start();
+    // A remote parent (another agent/process) becomes this trace's parent context.
+    const remote = newTrace ? parseTraceparent(opts.parent) : null;
+    const base = remote
+      ? { traceId: remote.traceId, spanId: remote.spanId, sampled: remote.sampled }
+      : undefined;
+    const s = newTrace ? this.als.run(base as unknown as Ctx, start) : start();
     const handle: SpanHandle = {
       id: s.ctx.spanId,
       traceId: s.ctx.traceId,
@@ -333,6 +371,28 @@ export class AgentScope {
       s.end({ error });
       throw error; // user errors always propagate unchanged
     }
+  }
+
+  /** The current span as a W3C `traceparent` (undefined outside a span). */
+  traceparent(): string | undefined {
+    const c = this.als.getStore();
+    if (!c || !/^[0-9a-f]{32}$/.test(c.traceId) || !/^[0-9a-f]{16}$/.test(c.spanId)) return;
+    return `00-${c.traceId}-${c.spanId}-${c.sampled ? "01" : "00"}`;
+  }
+
+  /**
+   * Adds `traceparent` for the current span to HTTP headers or A2A message metadata, so the
+   * agent you call can continue this trace with `trace(name, { parent })`. Returns the carrier.
+   */
+  inject<T extends Headers | Record<string, unknown>>(carrier: T): T {
+    const tp = this.traceparent();
+    if (tp)
+      this.safely(() => {
+        if (typeof Headers !== "undefined" && carrier instanceof Headers)
+          carrier.set("traceparent", tp);
+        else (carrier as Record<string, unknown>).traceparent = tp;
+      });
+    return carrier;
   }
 
   /** Sends everything queued. Call before a serverless function returns. */

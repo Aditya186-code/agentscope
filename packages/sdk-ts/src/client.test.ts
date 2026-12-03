@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AgentScope,
   BudgetExceededError,
+  parseTraceparent,
   redactKeys,
   type ToolCall,
   wrapAnthropic,
@@ -439,5 +440,65 @@ describe("toolCalls", () => {
       { name: "lookup", input: { id: 1 }, output: "found" },
       { name: "refund", input: { id: 1 }, output: undefined, error: "denied" },
     ]);
+  });
+});
+
+describe("trace context (A2A / HTTP)", () => {
+  it("uses W3C-shaped ids and injects traceparent into headers and metadata", async () => {
+    const { scope, events } = setup();
+    let meta: Record<string, unknown> = {};
+    const headers = new Headers();
+    await scope.trace("planner", async () => {
+      await scope.span("call billing agent", async () => {
+        meta = scope.inject({ kind: "message" });
+        scope.inject(headers);
+      });
+    });
+    await scope.flush();
+    const [root, call] = starts(events());
+    expect(root?.traceId).toMatch(/^[0-9a-f]{32}$/);
+    expect(call?.id).toMatch(/^[0-9a-f]{16}$/);
+    expect(meta).toEqual({ kind: "message", traceparent: `00-${root?.traceId}-${call?.id}-01` });
+    expect(headers.get("traceparent")).toBe(meta.traceparent);
+    expect(scope.traceparent()).toBeUndefined(); // outside any span
+  });
+
+  it("continues a remote trace from a traceparent, headers or A2A metadata", async () => {
+    const { scope, events } = setup();
+    const tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+    await scope.trace("billing-agent", { parent: { traceparent: tp } }, async () => {
+      await scope.span("lookup", async () => 1);
+    });
+    await scope.trace("from-headers", { parent: new Headers({ TraceParent: tp }) }, () => 1);
+    await scope.trace("malformed", { parent: "00-xyz" }, () => 1);
+    await scope.flush();
+    const s = starts(events());
+    expect(s[0]).toMatchObject({
+      traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+      parentId: "00f067aa0ba902b7",
+    });
+    expect(s[1]).toMatchObject({ traceId: s[0]?.traceId, parentId: s[0]?.id });
+    expect(s[2]).toMatchObject({ traceId: s[0]?.traceId, parentId: "00f067aa0ba902b7" });
+    expect(s[3]?.traceId).not.toBe(s[0]?.traceId);
+    expect(s[3]?.parentId).toBeNull();
+  });
+
+  it("parseTraceparent rejects bad input and reads the sampled flag", () => {
+    expect(parseTraceparent("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00")).toEqual({
+      traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+      spanId: "00f067aa0ba902b7",
+      sampled: false,
+    });
+    expect(parseTraceparent(`00-${"0".repeat(32)}-00f067aa0ba902b7-01`)).toBeNull();
+    expect(parseTraceparent({ traceparent: 42 })).toBeNull();
+    expect(parseTraceparent(undefined)).toBeNull();
+  });
+
+  it("an unsampled remote parent keeps the whole trace out", async () => {
+    const { scope, events } = setup();
+    const tp = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00";
+    await scope.trace("billing-agent", { parent: tp }, () => 1);
+    await scope.flush();
+    expect(events()).toHaveLength(0);
   });
 });

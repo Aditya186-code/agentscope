@@ -5,11 +5,13 @@ export {
   BudgetExceededError,
   describeError,
   getDefaultScope,
+  parseTraceparent,
   type Redactor,
   type SpanHandle,
   type SpanOptions,
   type SpanUpdate,
   type ToolCall,
+  type TraceCarrier,
 } from "./client.ts";
 export { type FeedbackOptions, sendFeedback } from "./feedback.ts";
 export { wrapMcpClient } from "./mcp.ts";
