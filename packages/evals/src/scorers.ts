@@ -1,11 +1,13 @@
 import { stableStringify } from "@agentscope/replay";
-import type { Score, ScorerConfig } from "@agentscope/schema";
+import type { Score, ScorerConfig, ToolCall } from "@agentscope/schema";
 import { validateJsonSchema } from "./json-schema.ts";
 
 export interface ScoreInput {
   input: unknown;
   output: unknown;
   expected?: unknown;
+  /** Tool spans the run made (the eval CLI records them); tool_* scorers need it. */
+  toolCalls?: ToolCall[];
 }
 
 /** Calls an LLM for `llm_judge` and returns its text reply (Claude in practice; injected). */
@@ -27,6 +29,74 @@ const parsed = (v: unknown): unknown => {
     return v;
   }
 };
+
+/** `want` is contained in `got`: objects by key (recursively), everything else by value. */
+export function isSubset(want: unknown, got: unknown): boolean {
+  if (want && typeof want === "object" && !Array.isArray(want)) {
+    if (!got || typeof got !== "object" || Array.isArray(got)) return false;
+    return Object.entries(want).every(([k, v]) => isSubset(v, (got as Record<string, unknown>)[k]));
+  }
+  return stableStringify(want) === stableStringify(got);
+}
+
+const NO_TOOLS: Score = {
+  score: 0,
+  reason:
+    'No tool calls recorded: run the task with `agentscope eval run` (tool spans need type: "tool")',
+};
+
+const clip = (s: string) => (s.length > 4000 ? `${s.slice(0, 3999)}…` : s);
+const called = (calls: ToolCall[]) =>
+  calls.length ? calls.map((c) => c.name).join(" → ") : "none";
+
+function toolScore(s: ScorerConfig, x: ScoreInput): Score | null {
+  const calls = x.toolCalls;
+  switch (s.type) {
+    case "tool_called": {
+      if (!calls) return NO_TOOLS;
+      const named = calls.filter((c) => c.name === s.tool);
+      const hits = s.args ? named.filter((c) => isSubset(s.args, parsed(c.input))) : named;
+      if (s.never)
+        return pass(hits.length === 0, `Called ${s.tool} ${hits.length}× (should never)`);
+      if (hits.length) return { score: 1 };
+      return {
+        score: 0,
+        reason: clip(
+          named.length
+            ? `${s.tool} was called with different arguments: ${text(named[0]?.input)}`
+            : `${s.tool} was never called (called: ${called(calls)})`,
+        ),
+      };
+    }
+    case "tool_sequence": {
+      if (!calls) return NO_TOOLS;
+      const want = s.tools ?? (x.expected as { tools?: unknown } | null)?.tools;
+      if (!Array.isArray(want) || want.length === 0)
+        return { score: 0, reason: "No tools to expect: set `tools` or expected.tools" };
+      const got = calls.map((c) => c.name);
+      let k = 0;
+      if (s.exact) while (k < want.length && got[k] === want[k]) k++;
+      else for (const g of got) if (k < want.length && g === want[k]) k++;
+      const ok = s.exact ? k === want.length && got.length === want.length : k === want.length;
+      if (ok) return { score: 1 };
+      return {
+        score: k / Math.max(want.length, s.exact ? got.length : 0),
+        reason: clip(`Expected ${want.join(" → ")}; called ${called(calls)}`),
+      };
+    }
+    case "tool_success": {
+      if (!calls) return NO_TOOLS;
+      const failed = calls.filter((c) => c.error !== undefined);
+      if (!failed.length) return { score: 1 };
+      return {
+        score: (calls.length - failed.length) / calls.length,
+        reason: clip(failed.map((c) => `${c.name} failed: ${c.error}`).join("; ")),
+      };
+    }
+    default:
+      return null;
+  }
+}
 
 const pass = (ok: boolean, reason?: string): Score => (ok ? { score: 1 } : { score: 0, reason });
 
@@ -64,6 +134,10 @@ export function parseJudgeReply(reply: string): Score {
 export async function runScorer(s: ScorerConfig, x: ScoreInput, judge?: Judge): Promise<Score> {
   try {
     switch (s.type) {
+      case "tool_called":
+      case "tool_sequence":
+      case "tool_success":
+        return toolScore(s, x) as Score;
       case "exact": {
         const a = typeof x.output === "string" ? x.output.trim() : stableStringify(x.output);
         const b = typeof x.expected === "string" ? x.expected.trim() : stableStringify(x.expected);

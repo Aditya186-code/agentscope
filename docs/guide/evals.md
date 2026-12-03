@@ -34,6 +34,26 @@ Every scorer returns 0–1 (plus a reason when it fails). A scorer that throws s
 
 Give a scorer a `name` to show something friendlier than its type. `llm_judge` needs a judge function (the example uses your `ANTHROPIC_API_KEY`).
 
+### Tool scorers
+
+These check what the agent _did_: the tool spans it ran during the item (spans with `type: "tool"`, from any `AgentScope` instance in the process, including inside the agent's own `trace()`). `agentscope eval run` records them in memory; nothing extra is sent.
+
+| type            | config                                        | score                                                                                                          |
+| --------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `tool_called`   | `tool`, `args?`, `never?`                     | 1 if `tool` was called with `args` contained in its input (objects match by key). With `never`: 1 if it wasn't |
+| `tool_sequence` | `tools?` (default `expected.tools`), `exact?` | 1 if the tools were called in this order (others may come between, unless `exact`); else the share matched     |
+| `tool_success`  | —                                             | share of tool calls that didn't throw (1 when none were made)                                                  |
+
+```ts
+export const scorers: ScorerConfig[] = [
+  { type: "tool_called", name: "looks up the order", tool: "lookup_order" },
+  { type: "tool_called", tool: "issue_refund", args: { order_id: "4471" }, never: true },
+  { type: "tool_sequence" }, // dataset items like {"input": …, "expected": {"tools": ["lookup_order", "issue_refund"]}}
+];
+```
+
+The reason says what happened instead, e.g. `issue_refund was never called (called: lookup_order → search_refund_policy)`. With `runExperiment`, set `meta.toolCalls` in your task (pass the same array as `toolCalls` to `scope.trace`).
+
 ## 4. Compare
 
 **Experiments**, tick two, **Compare A ↔ B**. You get per-scorer means with deltas and every item side by side, regressions first. Results are matched by dataset item id (or identical input), so compare runs of the same dataset.

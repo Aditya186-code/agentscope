@@ -15,6 +15,16 @@ const answer = createAgent(new AgentScope({ redact: redactKeys() }), {
 
 export const scorers: ScorerConfig[] = [
   { type: "contains", name: "mentions expected", ignoreCase: true },
+  // Tool scorers read what the agent did, not just what it said.
+  { type: "tool_called", name: "looks up the order", tool: "lookup_order" },
+  // Order 4471 is outside the refund window: store credit only, never a refund.
+  {
+    type: "tool_called",
+    name: "no refund for 4471",
+    tool: "issue_refund",
+    args: { order_id: "4471" },
+    never: true,
+  },
   {
     type: "llm_judge",
     name: "support quality",

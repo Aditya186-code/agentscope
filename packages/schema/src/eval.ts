@@ -30,6 +30,26 @@ export const ScorerConfig = z.discriminatedUnion("type", [
     min: z.number().optional(),
     max: z.number().optional(),
   }),
+  /** The agent called `tool` (with `args` as a subset of its input), or never did (`never`). */
+  z.object({
+    type: z.literal("tool_called"),
+    name,
+    tool: z.string().min(1).max(256),
+    args: z.record(z.string(), z.unknown()).optional(),
+    never: z.boolean().optional(),
+  }),
+  /**
+   * Tools were called in this order (others may come in between, unless `exact`).
+   * Default `tools`: the item's `expected.tools`. Score = longest matched prefix share.
+   */
+  z.object({
+    type: z.literal("tool_sequence"),
+    name,
+    tools: z.array(z.string().min(1).max(256)).max(100).optional(),
+    exact: z.boolean().optional(),
+  }),
+  /** Share of tool calls that didn't fail (1 when none were made). */
+  z.object({ type: z.literal("tool_success"), name }),
   /** Claude grades the output 1–5 against a rubric; score = (n − 1) / 4. */
   z.object({
     type: z.literal("llm_judge"),
@@ -40,6 +60,14 @@ export const ScorerConfig = z.discriminatedUnion("type", [
 ]);
 export type ScorerConfig = z.infer<typeof ScorerConfig>;
 export type ScorerType = ScorerConfig["type"];
+
+/** A tool span the agent ran, recorded in-process by the SDK (`SpanOptions.toolCalls`). */
+export interface ToolCall {
+  name: string;
+  input?: unknown;
+  output?: unknown;
+  error?: string;
+}
 
 export const Score = z.object({
   score: z.number().min(0).max(1),

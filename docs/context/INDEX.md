@@ -10,7 +10,7 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 - `db/src/clickhouse/schema.ts` — `CLICKHOUSE_MIGRATIONS` DDL list (`spans`, `traces`, `traces_mv`), run in order every `db:migrate`; `clickhouse/client.ts` — `createClickHouse`, `migrateClickHouse`; `clickhouse/store.ts` — `ClickHouseSpanStore`, `previewText`, `purgeDeletedProjects`.
 - `db/src/store-factory.ts` — `createSpanStore(db)` / `spanStoreKind()`: CH if `CLICKHOUSE_URL`, else PG.
 - `schema/src/eval.ts` — `ScorerConfig`, `Score`, `ExperimentResult`, `ExperimentUpload`, `DatasetItemInput`.
-- `evals/src/` — pure: `scorers.ts` (`runScorer`, `scorerName`, judge prompt/parse), `json-schema.ts` (`validateJsonSchema`), `experiment.ts` (`runExperiment`, `summarize`, `compareExperiments`, `resultKey`).
+- `evals/src/` — pure: `scorers.ts` (`runScorer`, `scorerName`, judge prompt/parse, tool_* scorers + `isSubset`), `json-schema.ts` (`validateJsonSchema`), `experiment.ts` (`runExperiment`, `summarize`, `compareExperiments`, `resultKey`).
 - `db/src/evals.ts` — datasets/items/experiments CRUD (`createDataset`, `listDatasets`, `addDatasetItems`, `getDatasetItem`, `toJsonl`, `saveExperiment`, `getExperiment`, `listExperiments`…), all take `projectId`.
 - `evals/src/ci.ts` — `parseFailOn`, `checkFailOn`, `markdownSummary`, `COMMENT_MARKER`.
 - `evals/src/explain.ts` — "why did this fail": `traceTranscript`, `explainRequest` (forced `report_cause` tool), `parseExplanation` (drops made-up span ids). DB: `db/src/explanations.ts` (`requestExplanation`/`saveExplanation`/`getExplanation`, latest request wins). Worker: `worker/src/explain.ts` `runExplainJob` on queue `explain`. UI: `traces/[traceId]/why-panel.tsx` (lazy).

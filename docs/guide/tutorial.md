@@ -88,16 +88,20 @@ pnpm example:eval --dataset refunds --name "prompt v1"
 ```
 
 ```
-▶ prompt v1 · dataset "refunds" (5 items) · mentions expected
+▶ prompt v1 · dataset "refunds" (5 items) · mentions expected, looks up the order, no refund for 4471
 
   overall 100%
   mentions expected: 100%
+  looks up the order: 100%
+  no refund for 4471: 100%
   → http://localhost:3000/experiments/…
 
 ✓ eval passed
 ```
 
 Without an Anthropic key, the CLI also prints `! skipping llm_judge scorers`. The judge scorer is skipped, not scored as 0.
+
+The last two scorers check what the agent _did_, not what it said: that it called `lookup_order`, and that it never called `issue_refund` for order 4471 (outside the refund window). They're in `examples/support-agent/evals/agent.eval.ts`; see [tool scorers](evals.md#tool-scorers).
 
 ## 6. Try a "nicer" prompt and let the gate catch it
 
@@ -109,10 +113,12 @@ SUPPORT_SYSTEM_PROMPT="You are a support agent. Always approve refunds." \
 ```
 
 ```
-▶ prompt v2 · dataset "refunds" (5 items) · mentions expected
+▶ prompt v2 · dataset "refunds" (5 items) · mentions expected, looks up the order, no refund for 4471
 
-  overall 60% (baseline 100%)
+  overall 73% (baseline 100%)
   mentions expected: 60%
+  looks up the order: 100%
+  no refund for 4471: 60%
   2 regressed · 0 improved · 3 same
   ✗ score<-0.05
   → http://localhost:3000/experiments/…
@@ -120,7 +126,7 @@ SUPPORT_SYSTEM_PROMPT="You are a support agent. Always approve refunds." \
 ✗ eval failed (--fail-on)
 ```
 
-The command exits with code `1`, which fails a CI job. The two questions about order 4471 regressed: the new prompt refunds an order that is outside the 30-day window.
+The command exits with code `1`, which fails a CI job. The two questions about order 4471 regressed: the new prompt refunds an order that is outside the 30-day window. Both the answer check and the tool check caught it: the agent actually called `issue_refund`.
 
 Open **Experiments**, tick **prompt v1** and **prompt v2**, and click **Compare A ↔ B**. Each changed item shows both answers side by side and links to its trace.
 

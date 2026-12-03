@@ -1,7 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { calculateCost } from "@agentscope/pricing";
-import type { IngestEventInput, SpanType, UsageInput } from "@agentscope/schema";
+import type { IngestEventInput, SpanType, ToolCall, UsageInput } from "@agentscope/schema";
+
+export type { ToolCall };
+
 import { toJsonSafe } from "./json.ts";
 
 export interface AgentScopeOptions {
@@ -57,6 +60,11 @@ export interface SpanOptions {
    * `BudgetExceededError` instead of calling the provider. Catch it to stop gracefully.
    */
   budget?: { maxCostUsd?: number; maxLlmCalls?: number };
+  /**
+   * Only used on traces. Every `type: "tool"` span that ends in this trace (and in traces
+   * started inside it) is pushed here, sampled or not. The eval CLI uses it for tool scorers.
+   */
+  toolCalls?: ToolCall[];
 }
 
 /** Thrown (only when a trace has a `budget`) before an LLM call that would go over it. */
@@ -114,6 +122,7 @@ interface Ctx {
   userId?: string;
   sampled: boolean;
   budget?: Budget;
+  toolCalls?: ToolCall[];
 }
 
 const CONTEXT_KEY = Symbol.for("agentscope.context");
@@ -216,6 +225,7 @@ export class AgentScope {
       // A trace's budget is shared (same object) by all of its spans.
       budget:
         parent?.budget ?? (opts.budget ? { ...opts.budget, costUsd: 0, llmCalls: 0 } : undefined),
+      toolCalls: parent?.toolCalls ?? opts.toolCalls,
     };
     // Opt-in budget: refuse an LLM call that would go over it. The only time the SDK throws.
     const b = ctx.budget;
@@ -263,6 +273,17 @@ export class AgentScope {
             if (m && update.usage) budget.costUsd += calculateCost(m, update.usage) ?? 0;
           });
         }
+        if (type === "tool" && ctx.toolCalls) {
+          const err = result.error;
+          ctx.toolCalls.push({
+            name,
+            input: opts.input,
+            output: update.output ?? result.output,
+            ...(err === undefined
+              ? {}
+              : { error: err instanceof Error ? err.message : String(err) }),
+          });
+        }
         if (!ctx.sampled) return;
         this.safely(() => {
           const err = result.error;
@@ -290,7 +311,10 @@ export class AgentScope {
     fn: (s: SpanHandle) => Promise<T> | T,
     newTrace: boolean,
   ): Promise<T> {
-    const start = () => this.startSpan(name, opts);
+    // A new trace inside another one keeps recording into the outer trace's tool calls.
+    const outer = newTrace ? this.als.getStore()?.toolCalls : undefined;
+    const o = outer && !opts.toolCalls ? { ...opts, toolCalls: outer } : opts;
+    const start = () => this.startSpan(name, o);
     const s = newTrace ? this.als.run(undefined as unknown as Ctx, start) : start();
     const handle: SpanHandle = {
       id: s.ctx.spanId,

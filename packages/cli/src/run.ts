@@ -101,15 +101,18 @@ export async function runEval(o: EvalRunOptions, deps: RunDeps): Promise<RunOutc
     scorers,
     judge,
     concurrency: o.concurrency ?? mod.concurrency ?? 5,
-    task: (input, item, meta) =>
-      scope.trace(
+    task: (input, item, meta) => {
+      meta.toolCalls = [];
+      return scope.trace(
         `eval: ${name || dataset.name}`,
-        { type: "agent", input, tags: ["eval"] },
+        // Tool spans (from any AgentScope instance) are recorded for tool_* scorers.
+        { type: "agent", input, tags: ["eval"], toolCalls: meta.toolCalls },
         (span) => {
           meta.traceId = span.traceId;
           return task(input, { item, expected: (item as { expected?: unknown }).expected });
         },
-      ),
+      );
+    },
     onResult: (_r, done, total) => deps.progress?.(done, total),
   });
   await scope.flush();

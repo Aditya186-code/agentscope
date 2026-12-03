@@ -2,7 +2,7 @@
 
 Package `@agentscope/sdk` (source: `packages/sdk-ts/src`). It is a private workspace package for now: add `"@agentscope/sdk": "workspace:*"` to a package in this repo. Node only (it uses `node:async_hooks` and `node:crypto`).
 
-Exports: `AgentScope`, `wrapAnthropic`, `redactKeys`, `describeError`, `getDefaultScope`, and the types `AgentScopeOptions`, `SpanOptions`, `SpanHandle`, `SpanUpdate`, `Redactor`.
+Exports: `AgentScope`, `wrapAnthropic`, `redactKeys`, `describeError`, `getDefaultScope`, and the types `AgentScopeOptions`, `SpanOptions`, `SpanHandle`, `SpanUpdate`, `Redactor`, `ToolCall`.
 
 ## Quick example
 
@@ -67,17 +67,18 @@ Concurrent traces stay separate; spans started inside `Promise.all` all attach t
 
 ### `SpanOptions`
 
-| Field        | Type                                                    | Notes                                                                    |
-| ------------ | ------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `type`       | `"agent" \| "llm" \| "tool" \| "retrieval" \| "custom"` | Shown as the colour in the trace view.                                   |
-| `input`      | `unknown`                                               | Snapshotted as JSON when the span starts, then redacted.                 |
-| `model`      | `string`                                                | For LLM spans.                                                           |
-| `provider`   | `string`                                                | e.g. `"anthropic"`.                                                      |
-| `tags`       | `string[]`                                              | Max 50 tags, 64 chars each (server limits). Filterable in the dashboard. |
-| `attributes` | `Record<string, string>`                                | Free-form string key/values, shown in the inspector.                     |
-| `userId`     | `string`                                                | Meant for traces; inherited by child spans. Filterable in the dashboard. |
-| `sessionId`  | `string`                                                | Meant for traces; inherited by child spans.                              |
-| `budget`     | `{ maxCostUsd?: number; maxLlmCalls?: number }`         | Opt-in, on traces only. See [Budget guard](#budget-guard).               |
+| Field        | Type                                                    | Notes                                                                                                                                                                                                      |
+| ------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`       | `"agent" \| "llm" \| "tool" \| "retrieval" \| "custom"` | Shown as the colour in the trace view.                                                                                                                                                                     |
+| `input`      | `unknown`                                               | Snapshotted as JSON when the span starts, then redacted.                                                                                                                                                   |
+| `model`      | `string`                                                | For LLM spans.                                                                                                                                                                                             |
+| `provider`   | `string`                                                | e.g. `"anthropic"`.                                                                                                                                                                                        |
+| `tags`       | `string[]`                                              | Max 50 tags, 64 chars each (server limits). Filterable in the dashboard.                                                                                                                                   |
+| `attributes` | `Record<string, string>`                                | Free-form string key/values, shown in the inspector.                                                                                                                                                       |
+| `userId`     | `string`                                                | Meant for traces; inherited by child spans. Filterable in the dashboard.                                                                                                                                   |
+| `sessionId`  | `string`                                                | Meant for traces; inherited by child spans.                                                                                                                                                                |
+| `budget`     | `{ maxCostUsd?: number; maxLlmCalls?: number }`         | Opt-in, on traces only. See [Budget guard](#budget-guard).                                                                                                                                                 |
+| `toolCalls`  | `ToolCall[]`                                            | On traces only. Every tool span that ends in the trace (or in a trace started inside it) is pushed here, sampled or not: `{ name, input, output, error? }`. Used by [tool scorers](evals.md#tool-scorers). |
 
 ### `SpanHandle`
 
