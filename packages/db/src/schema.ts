@@ -525,3 +525,30 @@ export const replayBatchItems = pgTable(
   },
   (t) => [primaryKey({ columns: [t.batchId, t.replayTraceId] })],
 );
+
+/** Review queue: runs waiting for a human verdict (one queue per project). */
+export const reviewItems = pgTable(
+  "review_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    traceId: text("trace_id").notNull(),
+    /** Why it's in the queue: "manual", "failed", "low score", "sample". */
+    reason: text("reason").notNull(),
+    status: text("status").notNull().default("pending").$type<"pending" | "done">(),
+    verdict: text("verdict").$type<"good" | "bad">(),
+    note: text("note"),
+    /** Reviewer display name. */
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", tz),
+    /** Queue order; "skip" moves an item to the back by bumping it. */
+    queuedAt: timestamp("queued_at", tz).notNull().defaultNow(),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("review_items_project_trace_idx").on(t.projectId, t.traceId),
+    index("review_items_queue_idx").on(t.projectId, t.status, t.queuedAt),
+  ],
+);

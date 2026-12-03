@@ -54,6 +54,13 @@ export function Palette({
         run: go("/sessions"),
       },
       {
+        id: "go-review",
+        group: "Go to",
+        title: "Review queue",
+        keywords: "annotate label human feedback good bad queue",
+        run: go("/review"),
+      },
+      {
         id: "go-prompts",
         group: "Go to",
         title: "Prompts",

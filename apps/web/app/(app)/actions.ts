@@ -21,10 +21,12 @@ import {
   deleteProviderKey,
   deleteScoreRule,
   deliverAlert,
+  enqueueReviews,
   getAlertRule,
   getDatasetByName,
   getDatasetItem,
   getExplanation,
+  getReview,
   isUniqueViolation,
   KEY_REVOKED_CHANNEL,
   listDatasets,
@@ -37,6 +39,8 @@ import {
   setProjectRedactPii,
   setProviderKey,
   setScoreRuleEnabled,
+  skipReview,
+  submitReview,
   updateDatasetItem,
 } from "@agentscope/db";
 import type { Explanation } from "@agentscope/evals";
@@ -46,6 +50,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { parseJsonl } from "@/lib/evals";
 import { pickRuns } from "@/lib/replay-batches";
+import { pickForReview, REVIEW_SOURCES, type ReviewSource, rootRun } from "@/lib/reviews";
 import { db, explainQueue, redis, replayQueue, store } from "@/lib/server";
 import { getContext, PROJECT_COOKIE } from "@/lib/session";
 
@@ -311,6 +316,77 @@ export async function deleteExperimentAction(id: string): Promise<{ ok: boolean 
   const ctx = await context();
   const ok = await deleteExperiment(db, ctx.project.projectId, id);
   revalidatePath("/experiments");
+  return { ok };
+}
+
+// ── Review queue ────────────────────────────────────────────────────────────
+
+/** Trace page "Review later". */
+export async function queueReviewAction(traceId: string): Promise<ActionResult> {
+  const ctx = await context();
+  const pid = ctx.project.projectId;
+  if ((await store.getTraceSpans(pid, traceId)).length === 0)
+    return { ok: false, error: "Run not found." };
+  await enqueueReviews(db, pid, [{ traceId, reason: "manual" }]);
+  revalidatePath("/review");
+  return { ok: true };
+}
+
+/** Review page: add runs from a source (failed / low score / random sample). */
+export async function fillReviewQueueAction(
+  source: string,
+  n: number,
+): Promise<ActionResult<{ added: number }>> {
+  const ctx = await context();
+  if (!(source in REVIEW_SOURCES)) return { ok: false, error: "Unknown source." };
+  const s = source as ReviewSource;
+  const ids = await pickForReview(ctx.project.projectId, s, n);
+  const reason = s === "low" ? "low score" : s;
+  const added = await enqueueReviews(
+    db,
+    ctx.project.projectId,
+    ids.map((traceId) => ({ traceId, reason })),
+  );
+  revalidatePath("/review");
+  return { ok: true, added };
+}
+
+/**
+ * A verdict; optionally adds the run to a dataset. "Good" stores its output as the expected
+ * answer; "bad" stores the reviewer's note (the correct answer) as expected, if given.
+ */
+export async function submitReviewAction(o: {
+  id: string;
+  verdict: "good" | "bad";
+  note?: string;
+  datasetId?: string;
+}): Promise<ActionResult> {
+  const ctx = await context();
+  const pid = ctx.project.projectId;
+  if (o.verdict !== "good" && o.verdict !== "bad") return { ok: false, error: "Bad verdict." };
+  const item = await getReview(db, pid, o.id);
+  if (!item) return { ok: false, error: "Review item not found." };
+  if (o.datasetId) {
+    const run = await rootRun(pid, item.traceId);
+    if (!run || run.root.input === undefined || run.root.input === null)
+      return { ok: false, error: "This run has no input to add to a dataset." };
+    const note = o.note?.trim();
+    const expected = o.verdict === "good" ? (run.root.output ?? undefined) : note || undefined;
+    if (tooBig(run.root.input, expected)) return { ok: false, error: "That run is too large." };
+    const n = await addDatasetItems(db, pid, o.datasetId, [
+      { input: run.root.input, expected, sourceTraceId: item.traceId, sourceSpanId: run.root.id },
+    ]);
+    if (!n) return { ok: false, error: "Dataset not found." };
+  }
+  await submitReview(db, pid, o.id, { verdict: o.verdict, note: o.note, reviewer: ctx.user.name });
+  revalidatePath("/review");
+  return { ok: true };
+}
+
+export async function skipReviewAction(id: string): Promise<{ ok: boolean }> {
+  const ctx = await context();
+  const ok = await skipReview(db, ctx.project.projectId, id);
+  revalidatePath("/review");
   return { ok };
 }
 

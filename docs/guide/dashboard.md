@@ -65,6 +65,27 @@ Invalid values (unknown status, negative numbers, `range=1y`) are ignored, never
 
 Runs that share a `sessionId` (TS `sessionId`, Python `session_id`, OTel `session.id`) are one conversation. The list shows each session's first message, user, turns, failed turns, tokens, cost and last activity (24h / 7d / 30d). Opening one shows the chat turn by turn: what the user said, what the agent answered, and a link to each run. A turn is flagged **pushback** when the user says the last answer was wrong ("no, that's not what I asked", "still doesn't work") and **asked again** when they repeat nearly the same question. Failed turns link straight to "Why did this fail?". "As trace list" opens the same runs in Traces (`?session=`), and a run that belongs to a session links back to it from its header.
 
+### Review (`/review`)
+
+A queue of runs for a human to judge, one at a time. Fill it from a run's page (**Review later** in the header), or from the review page with up to 100 runs at a time:
+
+- failed runs from the last 24 h
+- runs that scored under 50% in online scoring in the last 7 days
+- a random sample from the last 24 h
+
+A run is only queued once.
+
+Each item shows the run's input and output, its online scores and why it was queued. Judge it with **Good** (`g`), **Bad** (`b`) or **Skip** (`s`, which moves it to the back of the queue). Press `n` to write a note.
+
+**Also add to** turns a verdict into a test case. The run's input goes into the chosen dataset:
+
+- a good run gets its output as the expected answer
+- a bad run gets your note (write the right answer) as the expected answer
+
+Datasets feed experiments and the CI gate. The page remembers the chosen dataset.
+
+Reviewed runs show **Reviewed: good / bad** on their trace page. The page lists the last 10 verdicts with who gave them. **Judges vs reviewers** shows, per online-scoring rule, how often the judge (pass = score ≥ 50%) agreed with human verdicts on the same runs. Under about 80%, fix the rubric before trusting the judge.
+
 ### Batch replays (`/replays`)
 
 Test a prompt change on real traffic before shipping it. Start from **↻ Try an edit** on a Prompts row (runs that used that version) or **↻ Replay runs with a fix** on an issue (that issue's runs). Edit the system prompt (and optionally the model), pick how many recent runs (up to 50), and each run is replayed from its first LLM call with the edit, reusing the original tool results, exactly like a single replay. The batch page fills in live:
@@ -182,7 +203,7 @@ Matching: every word you type must appear in the command's title, group or hidde
 
 ## Keyboard shortcuts
 
-Shortcuts on the list and trace pages are ignored while you're typing in a text field.
+Shortcuts on the list, trace and review pages are ignored while you're typing in a text field.
 
 | Where            | Key                            | Action                            |
 | ---------------- | ------------------------------ | --------------------------------- |
@@ -198,6 +219,8 @@ Shortcuts on the list and trace pages are ignored while you're typing in a text 
 | Trace detail     | `←` / `h`                      | collapse the selected span        |
 | Trace detail     | `→` / `l`                      | expand the selected span          |
 | Trace detail     | `Esc`                          | back to the traces list           |
+| Review           | `g` / `b` / `s`                | good / bad / skip                 |
+| Review           | `n`                            | write a note (`Esc` leaves it)    |
 | Palette          | `↑` / `↓`, `Ctrl+P` / `Ctrl+N` | move selection                    |
 | Palette          | `Enter`                        | run the selected command          |
 | Palette          | `Esc`                          | close                             |
