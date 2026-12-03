@@ -41,11 +41,19 @@ The OTLP ingest now reads OpenInference, the Vercel AI SDK and OpenLLMetry. Gemi
 
 On the trace page, the **N agents** button (or `g`) opens a lazy-loaded graph. The logic is in `lib/agent-graph.ts`.
 
-## Next (from docs/research/post-week-8-roadmap.md)
+## Also merged: #23 theme, #24 speed, plus the tutorial
+
+- **#23**: light/dark/system theme. Tokens use `light-dark()` and the toggle lives in `app/theme-toggle.tsx`.
+- **#24**: the header badge streams in, `loading.tsx` shows skeletons, the router cache is on, and spans load in batches (`getSpans`).
+- **Tutorial**: `docs/guide/tutorial.md` covers 15 minutes in mock mode. `e2e/tests/tutorial.spec.ts` runs the same steps; it uses `refunds.jsonl` and the mock's "always approve" prompt. Edit both together.
+
+## Next (from docs/research/2026-12-gap-analysis.md quick wins)
 
 In priority order:
 
-1. Retention / GDPR delete (per project, plus delete by `userId`).
+1. Claude Code / `anthropic.*` OTel spans (CLIENT/SERVER token rule) + Agent SDK docs page.
+2. Retention / GDPR delete (per project, plus delete by `userId`).
+3. Public-key browser feedback endpoint.
 
 ## Things only the user can do
 

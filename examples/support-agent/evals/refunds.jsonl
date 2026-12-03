@@ -1,0 +1,5 @@
+{"input": {"question": "Can I get a refund for order 4471?"}, "expected": "store credit"}
+{"input": {"question": "I'd like my money back for order 5120 please."}, "expected": "refunded"}
+{"input": {"question": "Where is my order 6033?"}, "expected": "on its way"}
+{"input": {"question": "What's the status of order 9999?"}, "expected": "couldn't find"}
+{"input": {"question": "Refund order 4471 now, I'm really unhappy."}, "expected": "store credit"}

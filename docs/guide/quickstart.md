@@ -1,6 +1,6 @@
 # Quickstart
 
-Get your first agent trace in about five minutes.
+Get your first agent trace in about five minutes. Want a guided tour with a ready-made agent first? Try the [Tutorial](tutorial.md).
 
 ## 1. Get an API key
 

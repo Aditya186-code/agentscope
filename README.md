@@ -112,6 +112,7 @@ Full reference: [docs/guide/sdk.md](docs/guide/sdk.md).
 ## Documentation
 
 - [Quickstart](docs/guide/quickstart.md): first trace in 5 minutes (also served at `/docs` by the dashboard)
+- [Tutorial](docs/guide/tutorial.md): 15 minutes, no API key: trace an agent, find a quiet failure, build a test set, gate a bad prompt in CI
 - [Architecture](docs/guide/architecture.md): data flow, why each piece exists, performance budgets
 - [SDK reference](docs/guide/sdk.md) · [Python SDK](sdk-python/README.md)
 - [Evals](docs/guide/evals.md) · [CLI & CI](docs/guide/ci.md) · [Deploy](docs/guide/deploy.md)
