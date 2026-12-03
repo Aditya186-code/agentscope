@@ -9,6 +9,8 @@ import type { AnyValue, ExportTraceServiceRequest, KeyValue, OtlpSpan } from "./
  *     openinference.span.kind, llm.input_messages.N.message.*, llm.token_count.*
  *   - Vercel AI SDK: ai.generateText(.doGenerate), ai.toolCall, ai.prompt*, ai.usage.*
  *   - OpenLLMetry / Traceloop: gen_ai.prompt.N.*, traceloop.span.kind, traceloop.entity.*
+ *   - Claude Code / Agent SDK: claude_code.interaction → llm_request / tool (bare token names)
+ *   - Claude Platform: anthropic.messages.create (SDK CLIENT + API SERVER), anthropic.session.*
  * Unknown attributes are kept as span attributes.
  */
 
@@ -84,7 +86,25 @@ const vercelOp = (a: Attrs, name: string | undefined) => {
   return op?.startsWith("ai.") ? op : undefined;
 };
 
+/** Claude Code span names (span.type repeats them). Hooks, permission waits → custom. */
+const CLAUDE_CODE: Record<string, SpanType> = {
+  "claude_code.interaction": "agent",
+  "claude_code.llm_request": "llm",
+  "claude_code.tool": "tool",
+};
+
+/** Claude Platform API-side span (the SDK's copy of the same request is CLIENT). */
+const isServerSpan = (s: OtlpSpan) => s.kind === 2 || s.kind === "SPAN_KIND_SERVER";
+
 function spanType(a: Attrs, isRoot: boolean, name: string | undefined): SpanType {
+  if (name?.startsWith("claude_code.")) return CLAUDE_CODE[name] ?? "custom";
+  if (name === "anthropic.session.turn") return "agent";
+  // Messages API: the model call is counted on anthropic.messages.create; its
+  // anthropic.model_request children (no operation name) would double it.
+  if (name === "anthropic.model_request" && a["gen_ai.operation.name"] === undefined)
+    return "custom";
+  if (name === "anthropic.compaction" || name === "anthropic.session.outcome_evaluation")
+    return "custom";
   const op = str(first(a, "gen_ai.operation.name", "llm.request.type"));
   if (op && LLM_OPS.has(op)) return "llm";
   if (op === "execute_tool") return "tool";
@@ -207,6 +227,10 @@ const CONSUMED = new RegExp(
     String.raw`(user|enduser|session)\.id$`,
     String.raw`gen_ai\.conversation\.id$`,
     String.raw`(input|output)\.(value|mime_type)$`,
+    // Claude Code / Claude Platform
+    String.raw`(input|output|cache_read|cache_creation)_tokens$`,
+    String.raw`(user_prompt|new_context|response\.model_output|tool_input|tool_name)$`,
+    String.raw`anthropic\.(session\.id|tool_result\.content)$`,
     // OpenInference
     String.raw`llm\.(input|output)_messages\.`,
     String.raw`llm\.token_count\.`,
@@ -246,26 +270,42 @@ function provider(a: Attrs): string | undefined {
  * tokens. OpenInference and the Vercel AI SDK report the total prompt including cache
  * reads/writes, so those are subtracted.
  */
-function readUsage(a: Attrs) {
+function readUsage(a: Attrs, name: string | undefined) {
+  // Claude Code: input_tokens already excludes cache reads/writes.
+  if (name === "claude_code.llm_request") {
+    if (a.input_tokens === undefined && a.output_tokens === undefined) return undefined;
+    return {
+      promptTokens: num(a.input_tokens) ?? 0,
+      completionTokens: num(a.output_tokens) ?? 0,
+      cacheReadTokens: num(a.cache_read_tokens) ?? 0,
+      cacheWriteTokens: num(a.cache_creation_tokens) ?? 0,
+    };
+  }
   const gPrompt = num(first(a, "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens"));
   const gCompletion = num(first(a, "gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens"));
-  if (gPrompt !== undefined || gCompletion !== undefined)
+  if (gPrompt !== undefined || gCompletion !== undefined) {
+    const read =
+      num(
+        first(a, "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_read_input_tokens"),
+      ) ?? 0;
+    const write =
+      num(
+        first(
+          a,
+          "gen_ai.usage.cache_creation.input_tokens",
+          "gen_ai.usage.cache_creation_input_tokens",
+          "gen_ai.usage.cache_write.input_tokens",
+        ),
+      ) ?? 0;
+    // Claude Platform spans count cache reads/writes inside input_tokens.
+    const total = name?.startsWith("anthropic.") === true;
     return {
-      promptTokens: gPrompt ?? 0,
+      promptTokens: total ? Math.max((gPrompt ?? 0) - read - write, 0) : (gPrompt ?? 0),
       completionTokens: gCompletion ?? 0,
-      cacheReadTokens:
-        num(
-          first(a, "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_read_input_tokens"),
-        ) ?? 0,
-      cacheWriteTokens:
-        num(
-          first(
-            a,
-            "gen_ai.usage.cache_creation.input_tokens",
-            "gen_ai.usage.cache_creation_input_tokens",
-          ),
-        ) ?? 0,
+      cacheReadTokens: read,
+      cacheWriteTokens: write,
     };
+  }
   const total = num(
     first(a, "llm.token_count.prompt", "ai.usage.inputTokens", "ai.usage.promptTokens"),
   );
@@ -296,7 +336,29 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
 
   let input: unknown;
   let output: unknown;
-  if (type === "tool") {
+  const cc = s.name?.startsWith("claude_code.") === true;
+  if (cc) {
+    // Content only appears when the user opts in (OTEL_LOG_USER_PROMPTS, OTEL_LOG_TOOL_*).
+    const shown = (v: unknown) => (v === "<REDACTED>" ? undefined : json(v));
+    if (type === "agent") input = shown(a.user_prompt);
+    else if (type === "llm") {
+      input = shown(a.new_context);
+      output = shown(a["response.model_output"]);
+    } else if (type === "tool") {
+      input =
+        shown(a.tool_input) ??
+        (a.full_command !== undefined
+          ? { command: a.full_command }
+          : a.file_path !== undefined
+            ? { file_path: a.file_path }
+            : undefined);
+      const out = (s.events ?? []).find((e) => e.name === "tool.output");
+      if (out) {
+        const oa = attrs(out.attributes);
+        output = first(oa, "output", "content", "diff");
+      }
+    }
+  } else if (type === "tool") {
     input = json(
       first(
         a,
@@ -313,6 +375,7 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
         "ai.toolCall.result",
         "output.value",
         "traceloop.entity.output",
+        "anthropic.tool_result.content",
       ),
     );
   } else {
@@ -358,14 +421,25 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
     ),
   )?.slice(0, 128);
   // Usage only on LLM spans: agent/workflow spans often repeat their children's totals.
-  const usage = type === "llm" ? readUsage(a) : undefined;
+  // Claude Platform: the API's SERVER span repeats the usage of the client span above it
+  // (SDK anthropic.messages.create or claude_code.llm_request), so only a root one counts.
+  const repeated = s.name === "anthropic.messages.create" && isServerSpan(s) && parentId !== null;
+  const usage = type === "llm" && !repeated ? readUsage(a, s.name) : undefined;
 
   const exception = (s.events ?? []).find((e) => e.name === "exception");
   const ex = exception ? attrs(exception.attributes) : {};
   const code = s.status?.code;
-  const failed = code === 2 || code === "STATUS_CODE_ERROR" || exception !== undefined;
+  const failed =
+    code === 2 ||
+    code === "STATUS_CODE_ERROR" ||
+    exception !== undefined ||
+    a.success === false ||
+    a.success === "false";
   const errorMessage = failed
-    ? [str(ex["exception.type"]), str(ex["exception.message"]) ?? str(s.status?.message)]
+    ? [
+        str(first(ex, "exception.type")) ?? str(a["error.type"]),
+        str(ex["exception.message"]) ?? str(s.status?.message) ?? str(a.error),
+      ]
         .filter(Boolean)
         .join(": ")
         .slice(0, 4096) || "error"
@@ -383,7 +457,7 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
 
   const name =
     (type === "tool"
-      ? (str(first(a, "gen_ai.tool.name", "tool.name", "ai.toolCall.name")) ?? s.name)
+      ? (str(first(a, "gen_ai.tool.name", "tool.name", "ai.toolCall.name", "tool_name")) ?? s.name)
       : (str(a["traceloop.entity.name"]) ?? s.name)
     )?.slice(0, 256) || "span";
   const end = nanosToIso(s.endTimeUnixNano);
@@ -413,6 +487,7 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
           first(
             a,
             "session.id",
+            "anthropic.session.id",
             "gen_ai.conversation.id",
             "ai.telemetry.metadata.sessionId",
             "traceloop.association.properties.session_id",

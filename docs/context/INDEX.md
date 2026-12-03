@@ -46,6 +46,7 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 
 ## Other
 
+- OTLP Claude dialects (`claude_code.*`, `anthropic.*`) live in `apps/ingest/src/otlp/map.ts`; user docs `docs/guide/claude.md`.
 - `docs/guide/tutorial.md` ↔ `e2e/tests/tutorial.spec.ts` (same steps; mock agent + `examples/support-agent/evals/refunds.jsonl`; change them together).
 - `e2e/tests/*.spec.ts` + `helpers.ts` (`signUp`, `createKey`, `sendTrace`, `waitForTrace`, `row`); `teardown.ts` deletes e2e-* users.
 - Deploy: `Dockerfile` (targets ingest/worker/web/migrate), `docker-compose.prod.yml`, `deploy/fly/`. Launch drafts: `docs/launch/`.

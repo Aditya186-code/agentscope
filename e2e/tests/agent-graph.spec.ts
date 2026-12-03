@@ -75,9 +75,13 @@ test("multi-agent runs show an agent graph; clicking an agent selects its span",
     await expect(page.getByRole("button", { name: "3 agents" })).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 20_000, intervals: [1_000] });
 
-  await page.keyboard.press("g");
+  // The button is server-rendered; a key pressed before hydration is lost, so retry
+  // (only while the graph is still closed: `g` toggles it).
   const graph = page.getByRole("region", { name: "Agent graph" });
-  await expect(graph).toBeVisible();
+  await expect(async () => {
+    if (!(await graph.isVisible())) await page.keyboard.press("g");
+    await expect(graph).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(graph.getByText("3 agents · 3 handoffs")).toBeVisible();
   const researcher = graph.getByRole("button", { name: /researcher/ });
   await expect(researcher).toContainText("×2");

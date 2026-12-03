@@ -434,4 +434,133 @@ describe("OTLP dialects", () => {
     });
     expect(ends[0]?.output).toEqual({ outputs: "done" });
   });
+
+  it("Claude Code / Agent SDK: interaction → llm_request + tool, bare token names, opt-in content", () => {
+    const bool = (key: string, v: boolean) => ({ key, value: { boolValue: v } });
+    const { starts, ends } = mapped(
+      req(
+        span("a", "claude_code.interaction", [
+          kv("span.type", "claude_code.interaction"),
+          kv("user_prompt", "fix the failing test"),
+          kv("session.id", "cc-session-1"),
+          kv("user.id", "u-9"),
+        ]),
+        span(
+          "b",
+          "claude_code.llm_request",
+          [
+            kv("model", "claude-opus-5-5"),
+            kv("gen_ai.system", "anthropic"),
+            kv("gen_ai.request.model", "claude-opus-5-5"),
+            kv("input_tokens", 50),
+            kv("output_tokens", 200),
+            kv("cache_read_tokens", 9000),
+            kv("cache_creation_tokens", 300),
+            kv("stop_reason", "tool_use"),
+          ],
+          "a",
+        ),
+        span(
+          "c",
+          "claude_code.tool",
+          [kv("tool_name", "Bash"), kv("full_command", "pnpm test"), kv("tool_use_id", "tu_1")],
+          "a",
+        ),
+        {
+          ...span(
+            "d",
+            "claude_code.tool.execution",
+            [bool("success", false), kv("error", "ShellError")],
+            "c",
+          ),
+        },
+        span("e", "claude_code.interaction", [kv("user_prompt", "<REDACTED>")]),
+      ),
+    );
+    expect(starts.map((s) => [s.name, s.type])).toEqual([
+      ["claude_code.interaction", "agent"],
+      ["claude_code.llm_request", "llm"],
+      ["Bash", "tool"],
+      ["claude_code.tool.execution", "custom"],
+      ["claude_code.interaction", "agent"],
+    ]);
+    expect(starts[0]).toMatchObject({
+      input: "fix the failing test",
+      sessionId: "cc-session-1",
+      userId: "u-9",
+    });
+    expect(starts[1]).toMatchObject({ model: "claude-opus-5-5", provider: "anthropic" });
+    expect(ends[1]?.usage).toEqual({
+      promptTokens: 50, // already excludes cache tokens
+      completionTokens: 200,
+      cacheReadTokens: 9000,
+      cacheWriteTokens: 300,
+    });
+    expect(starts[2]?.input).toEqual({ command: "pnpm test" });
+    expect(ends[3]).toMatchObject({ status: "error", errorMessage: "ShellError" });
+    expect(starts[4]?.input).toBeUndefined(); // redacted prompts aren't stored
+  });
+
+  it("Claude Platform: CLIENT + SERVER messages.create counted once, cache inside input, tools", () => {
+    const usage = [
+      kv("gen_ai.operation.name", "chat"),
+      kv("gen_ai.provider.name", "anthropic"),
+      kv("gen_ai.request.model", "claude-sonnet-5-5"),
+      kv("gen_ai.usage.input_tokens", 1500), // includes the 1000 cache read + 200 write
+      kv("gen_ai.usage.output_tokens", 40),
+      kv("gen_ai.usage.cache_read.input_tokens", 1000),
+      kv("gen_ai.usage.cache_write.input_tokens", 200),
+    ];
+    const { starts, ends } = mapped(
+      req(
+        {
+          ...span("a", "anthropic.messages.create", [
+            ...usage,
+            kv("anthropic.session.id", "sesn_1"),
+          ]),
+          kind: 3,
+        },
+        { ...span("b", "anthropic.messages.create", usage, "a"), kind: "SPAN_KIND_SERVER" },
+        span(
+          "c",
+          "anthropic.model_request",
+          [kv("gen_ai.request.model", "claude-sonnet-5-5")],
+          "b",
+        ),
+        span(
+          "d",
+          "anthropic.tool_use web_search",
+          [
+            kv("gen_ai.operation.name", "execute_tool"),
+            kv("gen_ai.tool.name", "web_search"),
+            kv("gen_ai.tool.call.arguments", '{"query":"otel"}'),
+            kv("anthropic.tool_result.content", "3 results"),
+          ],
+          "b",
+        ),
+        // API-only export (Console destination): a root SERVER span still counts.
+        { ...span("e", "anthropic.messages.create", usage), kind: 2 },
+      ),
+    );
+    expect(starts.map((s) => [s.name, s.type])).toEqual([
+      ["anthropic.messages.create", "llm"],
+      ["anthropic.messages.create", "llm"],
+      ["anthropic.model_request", "custom"],
+      ["web_search", "tool"],
+      ["anthropic.messages.create", "llm"],
+    ]);
+    const counted = {
+      promptTokens: 300,
+      completionTokens: 40,
+      cacheReadTokens: 1000,
+      cacheWriteTokens: 200,
+    };
+    expect(ends[0]?.usage).toEqual(counted);
+    expect(ends[1]?.usage).toBeUndefined();
+    expect(ends[2]?.usage).toBeUndefined();
+    expect(ends[4]?.usage).toEqual(counted);
+    expect(starts[0]?.sessionId).toBe("sesn_1");
+    expect(starts[3]?.input).toEqual({ query: "otel" });
+    expect(ends[3]?.output).toBe("3 results");
+  });
 });

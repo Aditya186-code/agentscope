@@ -8,6 +8,7 @@ describe("normalizeModel", () => {
     ["us.anthropic.claude-sonnet-5-5", "claude-sonnet-5-5"],
     ["claude-haiku-4-5-20251001", "claude-haiku-4-5"],
     ["claude-opus-4-6@20260101", "claude-opus-4-6"],
+    ["claude-opus-5-5[1m]", "claude-opus-5-5"],
     ["Claude-Opus-5-5", "claude-opus-5-5"],
   ])("%s → %s", (input, expected) => {
     expect(normalizeModel(input)).toBe(expected);

@@ -10,6 +10,7 @@ export const DOC_PAGES = [
   { slug: "sdk", title: "TypeScript SDK", file: "docs/guide/sdk.md" },
   { slug: "python", title: "Python SDK", file: "sdk-python/README.md" },
   { slug: "ingest-api", title: "Ingest API & OpenTelemetry", file: "docs/guide/ingest-api.md" },
+  { slug: "claude", title: "Claude Code & Agent SDK", file: "docs/guide/claude.md" },
   { slug: "dashboard", title: "Dashboard", file: "docs/guide/dashboard.md" },
   { slug: "evals", title: "Datasets & evals", file: "docs/guide/evals.md" },
   { slug: "ci", title: "CLI & CI", file: "docs/guide/ci.md" },
