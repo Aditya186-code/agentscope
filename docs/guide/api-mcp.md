@@ -1,0 +1,62 @@
+# Read API & MCP server
+
+Read your project's issues, traces and sessions from scripts, or let a coding agent (Claude Code, Cursor) debug your agent with them.
+
+## Read-only keys
+
+Create one under **Settings → API keys → Read-only (API, MCP)**. Keys have one scope:
+
+| Key type  | Can                                         | Can't       |
+| --------- | ------------------------------------------- | ----------- |
+| Ingest    | send spans, run `agentscope eval run` in CI | read traces |
+| Read-only | the read API and MCP server below           | send data   |
+
+So the key that lives in your agent's environment can't read your traces, and the key you give a coding agent can't write.
+
+## Read API
+
+Base URL: your dashboard (`http://localhost:3000` locally). Send `Authorization: Bearer <read-only key>`.
+
+| Endpoint                                    | Returns                                                                                                                                                |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/v1/issues?status=open`            | issues (`open`, `resolved`, `ignored`)                                                                                                                 |
+| `GET /api/v1/issues/:id`                    | one issue and its latest 20 runs                                                                                                                       |
+| `GET /api/v1/traces`                        | runs, newest first. Filters: `q`, `status`, `name`, `model`, `tag`, `user`, `session`, `range` (`15m`…`30d`), `cost`, `dur`, `limit` (≤ 200), `cursor` |
+| `GET /api/v1/traces/:traceId`               | the span tree (no payloads), detected issues, online scores                                                                                            |
+| `GET /api/v1/traces/:traceId/spans/:spanId` | one span with input/output (payloads over 20k chars are clipped; `?full=1` for all)                                                                    |
+| `GET /api/v1/sessions?days=7&limit=50`      | conversations                                                                                                                                          |
+
+```bash
+curl -H "Authorization: Bearer $AGENTSCOPE_READ_KEY" "http://localhost:3000/api/v1/traces?status=error&range=24h"
+```
+
+Errors: `401` (missing, wrong or ingest-scoped key), `404`, `500`, as `{"error": "..."}`.
+
+## MCP server
+
+`agentscope mcp` is a stdio MCP server over the read API. Tools: `list_issues`, `get_issue`, `list_traces`, `get_trace` (a compact span tree with timings, models, costs and errors), `get_span`, `list_sessions`. It's read-only.
+
+Claude Code, from your AgentScope checkout:
+
+```bash
+claude mcp add agentscope \
+  -e AGENTSCOPE_API_KEY=as_live_... \
+  -e AGENTSCOPE_URL=http://localhost:3000 \
+  -- pnpm --silent --dir /path/to/agentscope agentscope mcp
+```
+
+Other clients (Cursor, Claude Desktop) take the same command in their MCP JSON config:
+
+```json
+{
+  "mcpServers": {
+    "agentscope": {
+      "command": "pnpm",
+      "args": ["--silent", "--dir", "/path/to/agentscope", "agentscope", "mcp"],
+      "env": { "AGENTSCOPE_API_KEY": "as_live_...", "AGENTSCOPE_URL": "http://localhost:3000" }
+    }
+  }
+}
+```
+
+Then ask: _"What's broken in my support agent? Find the failing step and fix the prompt."_ The agent goes `list_issues` → `get_issue` → `get_trace` → `get_span`.

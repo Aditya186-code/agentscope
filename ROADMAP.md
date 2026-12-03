@@ -89,6 +89,7 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - [x] Multi-provider: `wrapOpenAI` / `wrap_openai`, OpenAI prices, per-project custom model prices (Settings) with "unpriced models" hint
 - [x] Sessions: runs sharing a session id as one conversation; pushback / asked-again turns flagged
 - [x] Online scoring: sampled rubric judges on production runs, cheap-first cascade (rules → Haiku → Opus if unsure), monthly budget cap
+- [x] Read API (`/api/v1/*`) + `agentscope mcp` server for Claude Code / Cursor; read-only vs ingest key scopes
 
 ## Later (month 3+)
 

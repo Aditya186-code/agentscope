@@ -19,6 +19,8 @@ import type { IssueKind } from "./issue-detect.ts";
 
 const tz = { withTimezone: true } as const;
 
+export type ApiKeyScope = "ingest" | "read";
+
 export const organizations = pgTable("organizations", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
@@ -50,6 +52,8 @@ export const apiKeys = pgTable("api_keys", {
   prefix: text("prefix").notNull(),
   /** SHA-256 of the full key. The raw key is never stored. */
   keyHash: text("key_hash").notNull().unique(),
+  /** "ingest": send spans + CI evals. "read": the read API / MCP server only. */
+  scope: text("scope").notNull().default("ingest").$type<ApiKeyScope>(),
   createdAt: timestamp("created_at", tz).notNull().defaultNow(),
   lastUsedAt: timestamp("last_used_at", tz),
   revokedAt: timestamp("revoked_at", tz),

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import type { Db } from "./client.ts";
-import { apiKeys, organizations, projects } from "./schema.ts";
+import { type ApiKeyScope, apiKeys, organizations, projects } from "./schema.ts";
 
 export const API_KEY_PREFIX = "as_live_";
 const KEY_RE = /^as_live_[A-Za-z0-9_-]{43}$/;
@@ -21,11 +21,16 @@ export function looksLikeApiKey(key: string): boolean {
 }
 
 /** Creates a key and returns the raw value. It can't be recovered later. */
-export async function createApiKey(db: Db, projectId: string, name: string) {
+export async function createApiKey(
+  db: Db,
+  projectId: string,
+  name: string,
+  scope: ApiKeyScope = "ingest",
+) {
   const { key, prefix, hash } = generateApiKey();
   const [row] = await db
     .insert(apiKeys)
-    .values({ projectId, name, prefix, keyHash: hash })
+    .values({ projectId, name, prefix, keyHash: hash, scope })
     .returning({ id: apiKeys.id });
   if (!row) throw new Error("failed to create api key");
   return { id: row.id, key, prefix };
@@ -106,20 +111,25 @@ export class ApiKeyResolver {
 /** Redis pub/sub channel; message = revoked api_keys.id. */
 export const KEY_REVOKED_CHANNEL = "agentscope:api-key-revoked";
 
-export function createDbApiKeyResolver(db: Db, opts: Partial<ApiKeyResolverOptions> = {}) {
+/** Resolves keys of one scope only: an ingest key can't read, a read key can't write. */
+export function createDbApiKeyResolver(
+  db: Db,
+  opts: Partial<ApiKeyResolverOptions> & { scope?: ApiKeyScope } = {},
+) {
+  const { scope = "ingest", ...rest } = opts;
   return new ApiKeyResolver({
     lookup: async (hash) => {
       const [row] = await db
         .select({ id: apiKeys.id, projectId: apiKeys.projectId })
         .from(apiKeys)
-        .where(and(eq(apiKeys.keyHash, hash), isNull(apiKeys.revokedAt)))
+        .where(and(eq(apiKeys.keyHash, hash), eq(apiKeys.scope, scope), isNull(apiKeys.revokedAt)))
         .limit(1);
       return row ?? null;
     },
     touch: async (id) => {
       await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, id));
     },
-    ...opts,
+    ...rest,
   });
 }
 
@@ -153,6 +163,7 @@ export interface ApiKeySummary {
   id: string;
   name: string;
   prefix: string;
+  scope: ApiKeyScope;
   createdAt: Date;
   lastUsedAt: Date | null;
   revokedAt: Date | null;
@@ -165,6 +176,7 @@ export function listApiKeys(db: Db, projectId: string): Promise<ApiKeySummary[]>
       id: apiKeys.id,
       name: apiKeys.name,
       prefix: apiKeys.prefix,
+      scope: apiKeys.scope,
       createdAt: apiKeys.createdAt,
       lastUsedAt: apiKeys.lastUsedAt,
       revokedAt: apiKeys.revokedAt,

@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import type { Judge } from "@agentscope/evals";
 import Anthropic from "@anthropic-ai/sdk";
+import { readFetch, serveStdio } from "./mcp.ts";
 import { type EvalModule, runEval } from "./run.ts";
 
 const HELP = `agentscope eval run --dataset <name> --entry <file.ts> [options]
@@ -22,6 +23,10 @@ Runs your agent over a dataset, scores every output, uploads an experiment and
   --summary <file.md>   write a PR-comment summary (markdown)
   --json <file>         write full results as JSON
   --no-upload           don't upload the experiment
+
+agentscope mcp        MCP server (stdio) for Claude Code / Cursor: issues, traces, spans,
+                      sessions. Env: AGENTSCOPE_API_KEY (read-only key), AGENTSCOPE_URL
+                      (dashboard, default http://localhost:3000).
 
 Env: AGENTSCOPE_API_KEY (required), AGENTSCOPE_ENDPOINT (default http://localhost:4000),
      AGENTSCOPE_APP_URL (dashboard links, default http://localhost:3000),
@@ -55,6 +60,15 @@ function claudeJudge(): Judge | undefined {
 
 async function main(argv: string[]): Promise<number> {
   const [cmd, sub, ...rest] = argv;
+  if (cmd === "mcp") {
+    const key = process.env.AGENTSCOPE_API_KEY;
+    if (!key) {
+      console.error("AGENTSCOPE_API_KEY is not set (use a read-only key from Settings → API keys)");
+      return 2;
+    }
+    await serveStdio(readFetch(process.env.AGENTSCOPE_URL ?? "http://localhost:3000", key));
+    return 0;
+  }
   if (cmd !== "eval" || sub !== "run") {
     console.log(HELP);
     return cmd === "--help" || cmd === "-h" || !cmd ? 0 : 2;
