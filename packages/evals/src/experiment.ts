@@ -1,10 +1,12 @@
 import { stableStringify } from "@agentscope/replay";
-import type { ExperimentResult, Score, ScorerConfig } from "@agentscope/schema";
+import type { ExperimentResult, Score, ScorerConfig, ToolCall } from "@agentscope/schema";
 import { type Judge, runScorer, scorerName } from "./scorers.ts";
 
 export interface TaskMeta {
   traceId?: string;
   costUsd?: number;
+  /** Tool spans the run made, for tool_* scorers. */
+  toolCalls?: ToolCall[];
 }
 
 export interface EvalItem {
@@ -46,7 +48,11 @@ export async function runExperiment(opts: {
       for (const s of opts.scorers)
         scores[scorerName(s)] = error
           ? { score: 0, reason: "Task failed" }
-          : await runScorer(s, { input: item.input, output, expected: item.expected }, opts.judge);
+          : await runScorer(
+              s,
+              { input: item.input, output, expected: item.expected, toolCalls: meta.toolCalls },
+              opts.judge,
+            );
       const r: ExperimentResult = {
         itemId: item.id ?? null,
         input: item.input,

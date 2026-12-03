@@ -1,3 +1,4 @@
+import { AgentScope } from "@agentscope/sdk";
 import { describe, expect, it } from "vitest";
 import { type EvalModule, runEval } from "./run.ts";
 
@@ -70,6 +71,32 @@ describe("runEval", () => {
     expect(ing.uploads).toHaveLength(1);
     expect(ing.uploads[0]).toMatchObject({ name: "feat/x@deadbee", branch: "feat/x" });
     expect(ing.uploads[0]?.results).toHaveLength(2);
+  });
+
+  it("records the agent's tool spans for tool scorers", async () => {
+    const ing = fakeIngest();
+    // The user's agent has its own AgentScope instance and opens its own trace.
+    const agent = new AgentScope({ enabled: false, debug: false });
+    const out = await runEval(
+      opts,
+      deps(
+        {
+          default: (input) =>
+            agent.trace("calculator", () =>
+              agent.span("add", { type: "tool", input }, async () => add(input)),
+            ),
+          scorers: [
+            { type: "tool_called", tool: "add" },
+            { type: "tool_sequence", tools: ["add", "add"] },
+          ],
+        },
+        ing.fetch,
+      ),
+    );
+    expect(out.exitCode).toBe(0);
+    const results = ing.uploads[0]?.results as { scores: Record<string, { score: number }> }[];
+    expect(results.map((r) => r.scores.tool_called?.score)).toEqual([1, 1]);
+    expect(results.map((r) => r.scores.tool_sequence?.score)).toEqual([0.5, 0.5]);
   });
 
   it("fails CI when the score drops vs the baseline and writes the PR summary", async () => {

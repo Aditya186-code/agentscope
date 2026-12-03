@@ -97,6 +97,7 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - [x] Light/dark/system theme; faster navigation (streamed badge, skeletons, router cache, batched span loads)
 - [x] Claude Code / Agent SDK / Claude Platform OTel traces (`claude_code.*`, `anthropic.*`), tokens counted once; docs page
 - [x] End-user feedback: public feedback keys, `POST /v1/feedback` (CORS), `sendFeedback` browser helper, thumbs on the trace page, "thumbs down" review source
+- [x] Tool scorers (`tool_called`, `tool_sequence`, `tool_success`): the eval CLI records each item's tool spans in-process via `SpanOptions.toolCalls`
 - [x] Claude Code skill (`agentscope skill install`): teaches Claude Code to debug from issues → trace → span via the MCP server
 - [x] Retention (per-project days, hourly sweep) + delete a user's data (GDPR) in Settings → Privacy
 - [x] Docs: 15-minute tutorial (`docs/guide/tutorial.md`), checked end to end by `e2e/tests/tutorial.spec.ts`

@@ -1,7 +1,13 @@
 import type { IngestEventInput } from "@agentscope/schema";
 import { IngestBatch } from "@agentscope/schema";
 import { describe, expect, it, vi } from "vitest";
-import { AgentScope, BudgetExceededError, redactKeys, wrapAnthropic } from "./index.ts";
+import {
+  AgentScope,
+  BudgetExceededError,
+  redactKeys,
+  type ToolCall,
+  wrapAnthropic,
+} from "./index.ts";
 
 const KEY = "as_live_test";
 
@@ -409,5 +415,29 @@ describe("shared context", () => {
     };
     expect(child.span.traceId).toBe(root.span.traceId);
     expect(child.span.parentId).toBe(root.span.id);
+  });
+});
+
+describe("toolCalls", () => {
+  it("records tool spans of the trace, nested traces included, even when tracing is off", async () => {
+    const off = new AgentScope({ enabled: false, debug: false });
+    const calls: ToolCall[] = [];
+    await off.trace("eval", { toolCalls: calls }, async () => {
+      await off.span("lookup", { type: "tool", input: { id: 1 } }, async () => "found");
+      await off.span("think", async () => "not a tool");
+      // the agent opens its own trace inside the eval's
+      await off.trace("agent", async () => {
+        await off
+          .span("refund", { type: "tool", input: { id: 1 } }, async () => {
+            throw new Error("denied");
+          })
+          .catch(() => {});
+      });
+    });
+    await off.span("outside", { type: "tool" }, async () => 1);
+    expect(calls).toEqual([
+      { name: "lookup", input: { id: 1 }, output: "found" },
+      { name: "refund", input: { id: 1 }, output: undefined, error: "denied" },
+    ]);
   });
 });
