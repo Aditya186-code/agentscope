@@ -162,6 +162,15 @@ The selected span is kept in the URL as `?span=<id>`, so a link opens the trace 
 
 The **Why did this fail?** button (or `w`, or `?why=1` from an issue page) sends the run to Claude with this project's Anthropic key (Settings → Model provider; it's decrypted only in the worker). It gets the span tree with prompts, tool inputs/outputs and errors (capped at ~80 KB) and must answer through a structured tool call: a one-line summary, the **culprit step** (the root cause, not where the error surfaced), the cause, a confidence and a **suggested fix**. If the fix is a prompt, model or max_tokens change on an LLM step, **Replay with this fix** opens the replay dialog on that step already filled in. Answers are stored per trace (`Ask again` for a fresh one) and show their model and cost.
 
+**Agent graph** (multi-agent runs). When more than one agent ran, the header shows **N agents** (or press `g`). It opens a graph with one card per agent:
+
+- **Grouping:** agent spans with the same name are grouped, and the root counts as an agent.
+- **Arrows:** an arrow means one agent called another, with ×N for repeated calls.
+- **Each card:** how often the agent ran, its LLM calls, its tools (most used first), its cost, its errors and its total run time. Every other step counts toward its nearest agent above it.
+- **Navigation:** click a card to jump to that agent's first span.
+
+It is built in the browser from the spans already loaded, and loads only when opened.
+
 ### Compare (`/compare?a=<original>&b=<replay>`)
 
 Opened automatically after starting a replay, or via **Compare with original →** on a replay trace. Two columns: the original from the replayed step onward, and the replay. Each step shows its type, model or tool name, text output (tool calls as `→ name(args)`), tokens, cost and duration; the replay column header shows deltas (red = more, green = less). Replayed tool steps are marked **recorded result** or **not in original run**. Status at the top: Running…, Completed, Diverged, Hit turn limit or Failed (with the reason). The page refreshes every 1.5 s until the replay finishes.
@@ -218,6 +227,7 @@ Shortcuts on the list, trace and review pages are ignored while you're typing in
 | Trace detail     | `k` / `↑`                      | previous span                     |
 | Trace detail     | `←` / `h`                      | collapse the selected span        |
 | Trace detail     | `→` / `l`                      | expand the selected span          |
+| Trace detail     | `g`                            | agent graph (multi-agent runs)    |
 | Trace detail     | `Esc`                          | back to the traces list           |
 | Review           | `g` / `b` / `s`                | good / bad / skip                 |
 | Review           | `n`                            | write a note (`Esc` leaves it)    |

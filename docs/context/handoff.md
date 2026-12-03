@@ -37,12 +37,15 @@ The OTLP ingest now reads OpenInference, the Vercel AI SDK and OpenLLMetry. Gemi
 
 `/review` lets people judge runs with `g` / `b` / `s`. Runs get in from a trace's **Review later**, or as failed runs, low scores or a random sample. A verdict can add the run to a dataset, and the page shows judge-vs-human agreement (migration `0012_review_queue`).
 
+## Also merged: #22 multi-agent graph
+
+On the trace page, the **N agents** button (or `g`) opens a lazy-loaded graph. The logic is in `lib/agent-graph.ts`.
+
 ## Next (from docs/research/post-week-8-roadmap.md)
 
 In priority order:
 
-1. Multi-agent graph view.
-2. Retention / GDPR delete (per project, plus delete by `userId`).
+1. Retention / GDPR delete (per project, plus delete by `userId`).
 
 ## Things only the user can do
 
