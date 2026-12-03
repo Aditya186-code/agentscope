@@ -129,7 +129,7 @@ export function LoginForm({
       <button
         type="submit"
         disabled={busy}
-        className="h-9 rounded-md bg-accent text-white font-medium hover:opacity-90 disabled:opacity-60"
+        className="h-9 rounded-md bg-accent text-on-accent font-medium hover:opacity-90 disabled:opacity-60"
       >
         {busy ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create account"}
       </button>

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { setTheme } from "../../theme-toggle";
 import { switchProjectAction } from "../actions";
 import { type Command, rankCommands } from "./commands";
 
@@ -74,6 +75,13 @@ export function Palette({
         keywords: "replay many runs prompt change regression test",
         run: go("/replays"),
       },
+      ...(["light", "dark", "system"] as const).map((t) => ({
+        id: `theme-${t}`,
+        group: "Account" as const,
+        title: t === "system" ? "Theme: match system" : `Theme: ${t}`,
+        keywords: "appearance dark mode light mode color scheme",
+        run: () => setTheme(t),
+      })),
       {
         id: "go-overview",
         group: "Go to",

@@ -38,7 +38,7 @@ export function FirstTrace({ endpoint, hasKeys }: { endpoint: string; hasKeys: b
                 <button
                   type="button"
                   disabled={pending}
-                  className="h-9 px-4 rounded-md bg-accent text-white font-medium hover:opacity-90 disabled:opacity-60"
+                  className="h-9 px-4 rounded-md bg-accent text-on-accent font-medium hover:opacity-90 disabled:opacity-60"
                   onClick={() => {
                     setError(null);
                     start(async () => {
@@ -89,7 +89,7 @@ function Step({ n, done, children }: { n: number; done?: boolean; children: Reac
   return (
     <span className="flex items-center gap-3 font-medium">
       <span
-        className={`grid place-items-center size-5 rounded-full text-[11px] tabular ${done ? "bg-ok text-white" : "bg-raised text-muted border border-line"}`}
+        className={`grid place-items-center size-5 rounded-full text-[11px] tabular ${done ? "bg-ok text-on-accent" : "bg-raised text-muted border border-line"}`}
         aria-hidden
       >
         {done ? "✓" : n}

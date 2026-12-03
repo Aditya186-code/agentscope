@@ -122,7 +122,7 @@ export function ProjectSwitcher({ current, projects }: { current: P; projects: P
                 <button
                   type="submit"
                   disabled={pending}
-                  className="h-8 rounded-md bg-accent text-white font-medium disabled:opacity-60"
+                  className="h-8 rounded-md bg-accent text-on-accent font-medium disabled:opacity-60"
                 >
                   {pending ? "Creating…" : "Create project"}
                 </button>

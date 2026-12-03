@@ -2,6 +2,7 @@ import { countOpenIssues } from "@agentscope/db";
 import Link from "next/link";
 import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
+import { ThemeToggle } from "../theme-toggle";
 import { Nav } from "./nav";
 import { PaletteButton, PaletteHost } from "./palette/palette-host";
 import { ProjectSwitcher } from "./project-switcher";
@@ -30,6 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Nav openIssues={openIssues} />
         <span className="ml-auto" />
         <PaletteButton />
+        <ThemeToggle className="ml-1" />
         <UserMenu name={user.name} email={user.email} />
       </header>
       <main className="flex-1 min-h-0 flex flex-col">{children}</main>

@@ -80,7 +80,7 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
           <div className="flex flex-wrap gap-2">
             <Link
               href={traceHref(latest.traceId, latest.spanId)}
-              className="h-9 px-4 grid place-items-center rounded-md bg-accent text-white font-medium hover:opacity-90"
+              className="h-9 px-4 grid place-items-center rounded-md bg-accent text-on-accent font-medium hover:opacity-90"
             >
               Open the latest run at the failing step →
             </Link>

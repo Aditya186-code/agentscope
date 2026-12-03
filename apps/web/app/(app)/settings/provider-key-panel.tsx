@@ -96,7 +96,7 @@ export function ProviderKeyPanel({ current }: { current: ProviderKeyView | null 
         <button
           type="submit"
           disabled={pending}
-          className="h-8 px-3 rounded-md bg-accent text-white font-medium disabled:opacity-60"
+          className="h-8 px-3 rounded-md bg-accent text-on-accent font-medium disabled:opacity-60"
         >
           {pending ? "Saving…" : "Save key"}
         </button>
