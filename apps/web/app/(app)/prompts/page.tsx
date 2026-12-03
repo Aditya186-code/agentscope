@@ -59,9 +59,12 @@ export default async function PromptsPage({
           ))}
         </nav>
         <span className="text-faint tabular">{versions.length}</span>
-        <span className="ml-auto text-faint text-xs hidden md:inline">
+        <span className="ml-auto text-faint text-xs hidden lg:inline">
           A version = the system prompt + tools of an LLM call, detected automatically
         </span>
+        <Link href="/replays" className="text-[12px] text-muted hover:text-fg ml-2 lg:ml-0">
+          Batch replays
+        </Link>
       </div>
 
       {versions.length === 0 ? (
@@ -115,6 +118,13 @@ export default async function PromptsPage({
                               className="text-[11px] text-accent hover:underline ml-auto"
                             >
                               {v.traces} runs →
+                            </Link>
+                            <Link
+                              href={`/replays/new?prompt=${encodeURIComponent(v.version)}`}
+                              className="text-[11px] text-accent hover:underline"
+                              title="Edit this prompt and replay recent runs with it"
+                            >
+                              ↻ Try an edit
                             </Link>
                           </span>
                           <span className="text-muted text-[12px] truncate group-open:hidden">

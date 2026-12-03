@@ -90,6 +90,13 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
             >
               Why did this fail?
             </Link>
+            <Link
+              href={`/replays/new?issue=${issue.id}`}
+              className="h-9 px-4 grid place-items-center rounded-md border border-line bg-surface hover:bg-raised font-medium"
+              title="Replay this issue's runs with an edited prompt"
+            >
+              ↻ Replay runs with a fix
+            </Link>
           </div>
         )}
 

@@ -58,6 +58,8 @@ export async function scanDueTraces(d: ScanDeps, limit = 100) {
       }
       if (root.endTime) d.onFinished?.(projectId, traceId, root);
     } catch (err) {
+      // The project was deleted after the run was queued: nothing to record.
+      if ((err as { cause?: { code?: string } })?.cause?.code === "23503") continue;
       console.warn(`issue scan of ${traceId} failed: ${err instanceof Error ? err.message : err}`);
     }
   }

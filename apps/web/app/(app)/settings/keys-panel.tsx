@@ -19,10 +19,13 @@ export function KeysPanel({
   keys,
   endpoint,
   appUrl,
+  now,
 }: {
   keys: Key[];
   endpoint: string;
   appUrl: string;
+  /** Server time, so "Xs ago" renders the same on server and client (no hydration mismatch). */
+  now: number;
 }) {
   const [created, setCreated] = useState<{
     key: string;
@@ -126,11 +129,13 @@ export function KeysPanel({
                     <td className="py-2.5 pr-4 text-[12px] text-muted">
                       {k.scope === "read" ? "read-only" : "ingest"}
                     </td>
-                    <td className="py-2.5 pr-4">{fmtAgo(k.createdAt)}</td>
-                    <td className="py-2.5 pr-4">{k.lastUsedAt ? fmtAgo(k.lastUsedAt) : "Never"}</td>
+                    <td className="py-2.5 pr-4">{fmtAgo(k.createdAt, now)}</td>
+                    <td className="py-2.5 pr-4">
+                      {k.lastUsedAt ? fmtAgo(k.lastUsedAt, now) : "Never"}
+                    </td>
                     <td className="py-2.5 pr-4 text-right whitespace-nowrap">
                       {k.revokedAt ? (
-                        <span className="text-[12px]">Revoked {fmtAgo(k.revokedAt)}</span>
+                        <span className="text-[12px]">Revoked {fmtAgo(k.revokedAt, now)}</span>
                       ) : confirming === k.id ? (
                         <span className="inline-flex items-center gap-2">
                           <span className="text-[12px] text-muted">

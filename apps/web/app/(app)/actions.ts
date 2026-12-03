@@ -11,6 +11,7 @@ import {
   createApiKey,
   createDataset,
   createProject,
+  createReplayBatch,
   createScoreRule,
   deleteAlertRule,
   deleteDataset,
@@ -41,7 +42,9 @@ import type { Explanation } from "@agentscope/evals";
 import { cannotReplay } from "@agentscope/replay";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { parseJsonl } from "@/lib/evals";
+import { pickRuns } from "@/lib/replay-batches";
 import { db, explainQueue, redis, replayQueue, store } from "@/lib/server";
 import { getContext, PROJECT_COOKIE } from "@/lib/session";
 
@@ -494,4 +497,40 @@ export async function deleteScoreRuleAction(id: string) {
   const ctx = await context();
   await deleteScoreRule(db, ctx.project.projectId, id);
   revalidatePath("/settings");
+}
+
+/** Batch replay (form action): replays up to 50 runs with one edit, then opens the batch. */
+export async function startBatchReplayAction(form: FormData) {
+  const ctx = await context();
+  const pid = ctx.project.projectId;
+  const source = String(form.get("source") ?? "");
+  const system = String(form.get("system") ?? "").slice(0, 200_000);
+  const model = String(form.get("model") ?? "")
+    .trim()
+    .slice(0, 128);
+  const n = Number(form.get("n") ?? 20);
+  const picked = await pickRuns(pid, source, Number.isFinite(n) ? n : 20);
+  if (!picked || picked.runs.length === 0) redirect("/replays?error=no-runs");
+  const edits: { system?: string; model?: string } = { system };
+  if (model) edits.model = model;
+  const items = picked.runs.map((r) => ({
+    originalTraceId: r.traceId,
+    spanId: r.spanId,
+    replayTraceId: `replay-${randomUUID()}`,
+  }));
+  const name = String(form.get("name") ?? "").trim() || `New prompt on ${picked.label}`;
+  const batch = await createReplayBatch(db, pid, { name, source, edits, items });
+  const q = replayQueue();
+  await Promise.all(
+    items.map((i) =>
+      q.enqueue({
+        projectId: pid,
+        traceId: i.originalTraceId,
+        spanId: i.spanId,
+        edits,
+        replayTraceId: i.replayTraceId,
+      }),
+    ),
+  );
+  redirect(`/replays/${batch.id}`);
 }

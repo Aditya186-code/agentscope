@@ -92,6 +92,7 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - [x] Read API (`/api/v1/*`) + `agentscope mcp` server for Claude Code / Cursor; read-only vs ingest key scopes
 - [x] Prompt version tracking: auto hash of system prompt + tools on every LLM span; Prompts page compares error rate, latency, cost, score, issue rate per version
 - [x] Cost advice ("Spend less" on Overview): cache hit rate + $ saved per model, tips with monthly $ (cache the prefix, stabilize prefix, unused cache writes, smaller model)
+- [x] Batch replay: edit a prompt version's (or an issue's) system prompt, replay up to 50 runs, fixed / broke / changed / same per run
 
 ## Later (month 3+)
 
