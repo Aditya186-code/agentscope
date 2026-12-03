@@ -30,7 +30,7 @@ const parsed = (v: unknown): unknown => {
 
 const pass = (ok: boolean, reason?: string): Score => (ok ? { score: 1 } : { score: 0, reason });
 
-const JUDGE_SYSTEM =
+export const JUDGE_SYSTEM =
   "You grade the output of an AI agent against a rubric. Be strict and consistent. " +
   'Reply with only a JSON object: {"score": <integer 1-5>, "reasoning": "<one or two sentences>"}. ' +
   "5 = fully meets the rubric, 1 = fails it.";

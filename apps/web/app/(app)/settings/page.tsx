@@ -7,6 +7,7 @@ import {
   listAlertRules,
   listApiKeys,
   listProviderKeys,
+  listScoreRules,
   unpricedModels,
 } from "@agentscope/db";
 import type { Metadata } from "next";
@@ -17,19 +18,21 @@ import { AlertsPanel } from "./alerts-panel";
 import { KeysPanel } from "./keys-panel";
 import { ModelPricesPanel } from "./model-prices-panel";
 import { ProviderKeyPanel } from "./provider-key-panel";
+import { ScoreRulesPanel } from "./score-rules-panel";
 
 export const metadata: Metadata = { title: "Settings · AgentScope" };
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const { project } = await requireContext();
-  const [keys, providerKeys, rules, events, prices, facets] = await Promise.all([
+  const [keys, providerKeys, rules, events, prices, facets, scoreRules] = await Promise.all([
     listApiKeys(db, project.projectId),
     listProviderKeys(db, project.projectId),
     listAlertRules(db, project.projectId),
     listAlertEvents(db, project.projectId, 8),
     customPrices(db, project.projectId),
     store.getTraceFacets(project.projectId),
+    listScoreRules(db, project.projectId),
   ]);
   const anthropic = providerKeys.find((k) => k.provider === "anthropic");
   const endpoint = process.env.AGENTSCOPE_PUBLIC_INGEST_URL ?? "http://localhost:4000";
@@ -100,6 +103,36 @@ export default async function SettingsPage() {
           <ModelPricesPanel
             prices={Object.entries(prices).map(([model, p]) => ({ model, ...p }))}
             unpriced={unpricedModels(facets.models, prices)}
+          />
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-[14px] font-semibold">Online scoring</h2>
+            <p className="text-muted max-w-[65ch]">
+              Judge a sample of finished production runs against a rubric, automatically. Failed and
+              empty runs score 0 for free; the rest go to Claude Haiku, and to Opus only when Haiku
+              is unsure. Scoring stops for the month when a rule hits its budget. Scores show on
+              each trace.
+            </p>
+          </div>
+          <ScoreRulesPanel
+            hasKey={!!anthropic}
+            agents={facets.names}
+            rules={scoreRules.map((r) => ({
+              id: r.id,
+              name: r.name,
+              agent: r.agent,
+              samplePercent: Math.round(r.sampleRate * 1000) / 10,
+              monthlyBudgetUsd: r.monthlyBudgetUsd,
+              spendUsd: r.spendUsd,
+              scored: r.scored,
+              avgScore: r.avgScore,
+              failing: r.failing,
+              enabled: r.enabled,
+              escalate: r.escalate,
+              rubric: r.rubric,
+            }))}
           />
         </section>
 

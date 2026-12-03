@@ -65,6 +65,10 @@ Invalid values (unknown status, negative numbers, `range=1y`) are ignored, never
 
 Runs that share a `sessionId` (TS `sessionId`, Python `session_id`, OTel `session.id`) are one conversation. The list shows each session's first message, user, turns, failed turns, tokens, cost and last activity (24h / 7d / 30d). Opening one shows the chat turn by turn: what the user said, what the agent answered, and a link to each run. A turn is flagged **pushback** when the user says the last answer was wrong ("no, that's not what I asked", "still doesn't work") and **asked again** when they repeat nearly the same question. Failed turns link straight to "Why did this fail?". "As trace list" opens the same runs in Traces (`?session=`), and a run that belongs to a session links back to it from its header.
 
+### Online scoring (Settings → Online scoring)
+
+A rule judges a sample of finished production runs against a rubric: pick an agent (or all), a sample % (deterministic per run, so replicas agree), a rubric and a monthly budget. Each run goes through a cheap-first cascade: a failed or empty run scores 0 with no model call; otherwise Claude Haiku grades it 1–5, and only a 3/5 ("unsure") goes to Opus when escalation is on. Judges run with the project's Anthropic key; scoring for a rule stops when its month's spend reaches the budget (it can go over by at most a few in-flight calls). Scores appear as chips in the trace header (hover for the judge's reason); the rule list shows the last 7 days' count, average and runs below 50%, plus this month's spend.
+
 ### Issues (`/issues`, `/issues/[id]`)
 
 Every run is checked about 30 s after its last span arrives, and runs that go wrong the same way are grouped into one issue (like Sentry groups errors). Detectors:
@@ -169,5 +173,3 @@ Shortcuts on the list and trace pages are ignored while you're typing in a text 
 | Project switcher | `Esc`                          | close                             |
 
 ## Planned
-
-- Online scoring: see ROADMAP "Later".

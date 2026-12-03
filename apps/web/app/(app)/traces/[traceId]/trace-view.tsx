@@ -78,6 +78,7 @@ export function TraceView({
   initialSpanId,
   replayOf,
   issues = [],
+  scores = [],
   initialWhy = false,
 }: {
   traceId: string;
@@ -87,6 +88,8 @@ export function TraceView({
   replayOf?: string | null;
   /** Agent Issues detected in this trace. */
   issues?: { id: string; title: string; label: string }[];
+  /** Online scoring results (0–1). */
+  scores?: { rule: string; score: number; reason: string | null; judgedBy: string }[];
   /** Open "Why did this fail?" right away (?why=1, from an issue page). */
   initialWhy?: boolean;
 }) {
@@ -249,6 +252,15 @@ export function TraceView({
           >
             ⚑ {i.label}
           </Link>
+        ))}
+        {scores.map((s) => (
+          <span
+            key={s.rule}
+            title={`${s.reason ?? ""}\n(${s.judgedBy === "rule" ? "rule check, no LLM" : s.judgedBy})`.trim()}
+            className={`text-[11px] px-2 py-0.5 rounded-full border tabular ${s.score >= 0.75 ? "border-ok text-ok" : s.score >= 0.5 ? "border-warn text-warn" : "border-error text-error"}`}
+          >
+            {s.rule} {Math.round(s.score * 100)}%
+          </span>
         ))}
         {replayOf && (
           <Link

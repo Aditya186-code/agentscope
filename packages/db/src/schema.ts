@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import {
   bigserial,
   boolean,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -426,3 +427,53 @@ export const authSchema = {
   account: accounts,
   verification: verifications,
 };
+
+/** Online scoring: judge a sample of finished production runs automatically. */
+export const scoreRules = pgTable(
+  "score_rules",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** Root span name to match; null = every agent. */
+    agent: text("agent"),
+    /** 0–1 share of matching runs to score. */
+    sampleRate: doublePrecision("sample_rate").notNull(),
+    rubric: text("rubric").notNull(),
+    /** Cheap first-pass judge. */
+    model: text("model").notNull(),
+    /** Re-judge with the large model when the cheap judge is unsure (score 3/5). */
+    escalate: boolean("escalate").notNull().default(true),
+    /** Hard cap on judge spend per calendar month (UTC). */
+    monthlyBudgetUsd: doublePrecision("monthly_budget_usd").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [index("score_rules_project_idx").on(t.projectId)],
+);
+
+/** One judge result per (rule, trace). */
+export const onlineScores = pgTable(
+  "online_scores",
+  {
+    ruleId: uuid("rule_id")
+      .notNull()
+      .references(() => scoreRules.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    traceId: text("trace_id").notNull(),
+    /** 0–1. */
+    score: doublePrecision("score").notNull(),
+    reason: text("reason"),
+    /** Which step decided it: "rule" (no LLM), the cheap model, or the escalation model. */
+    judgedBy: text("judged_by").notNull(),
+    costUsd: doublePrecision("cost_usd").notNull().default(0),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ruleId, t.traceId] }),
+    index("online_scores_trace_idx").on(t.projectId, t.traceId),
+    index("online_scores_rule_time_idx").on(t.ruleId, t.createdAt),
+  ],
+);

@@ -88,12 +88,12 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - [x] "Why did this fail?": Claude (project key) names the culprit step + fix; "Replay with this fix" opens the replay pre-filled
 - [x] Multi-provider: `wrapOpenAI` / `wrap_openai`, OpenAI prices, per-project custom model prices (Settings) with "unpriced models" hint
 - [x] Sessions: runs sharing a session id as one conversation; pushback / asked-again turns flagged
+- [x] Online scoring: sampled rubric judges on production runs, cheap-first cascade (rules → Haiku → Opus if unsure), monthly budget cap
 
 ## Later (month 3+)
 
 - Live replay via user-hosted tool endpoint
 - Team roles, usage-based billing, self-host Helm chart
-- Online evals (score a sample of production traces automatically)
 - From `docs/research/post-week-8-roadmap.md` (Dec 2026 competitive research):
   - **Agent Issues**: detectors for loops, stuck agents, swallowed tool errors, step-limit hits, cost spikes; grouped like Sentry issues, linked to replay + datasets
   - **"Why did this fail?"** Claude assistant that points at the failing step and pre-fills a replay fix

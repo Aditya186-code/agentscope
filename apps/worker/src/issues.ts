@@ -25,6 +25,8 @@ export interface ScanDeps {
   /** Scan this trace again at `at` (unfinished runs, to catch stuck ones). */
   requeue: (projectId: string, traceId: string, at: number) => Promise<void>;
   notify: (projectId: string, issue: Issue, event: "new" | "regressed") => Promise<void>;
+  /** Called once per finished run after detection (online scoring hooks in here). */
+  onFinished?: (projectId: string, traceId: string, root: DetectSpan) => void;
   detect?: DetectOptions;
   now?: () => Date;
 }
@@ -54,6 +56,7 @@ export async function scanDueTraces(d: ScanDeps, limit = 100) {
         detected++;
         if (event) await d.notify(projectId, issue, event).catch(() => {});
       }
+      if (root.endTime) d.onFinished?.(projectId, traceId, root);
     } catch (err) {
       console.warn(`issue scan of ${traceId} failed: ${err instanceof Error ? err.message : err}`);
     }

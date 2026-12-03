@@ -57,6 +57,13 @@
       "when": 1796259632318,
       "tag": "0007_model_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796260268561,
+      "tag": "0008_online_scoring",
+      "breakpoints": true
     }
   ]
 }
