@@ -6,20 +6,25 @@ import {
   createSpanStore,
   customPrices,
   deliverAlert,
+  enabledScoreRules,
   getProviderKey,
+  hasOnlineScore,
   latestExperiment,
   listEnabledAlertRules,
+  ONLINE_ESCALATE_MODEL,
   projects,
   purgeDeletedProjects,
   recordAlert,
   recordDetection,
+  ruleSpend,
   saveExperiment,
   saveExplanation,
+  saveOnlineScore,
   spanStoreKind,
   touchAlertRule,
 } from "@agentscope/db";
 import { summarize } from "@agentscope/evals";
-import type { ModelPrice } from "@agentscope/pricing";
+import { calculateCost, type ModelPrice } from "@agentscope/pricing";
 import {
   EXPERIMENT_QUEUE,
   EXPLAIN_QUEUE,
@@ -39,6 +44,7 @@ import { eq } from "drizzle-orm";
 import { checkAlerts, checkScoreDrop } from "./alerts.ts";
 import { type ExplainResponse, runExplainJob } from "./explain.ts";
 import { issueAlertText, SCAN_DELAY_MS, scanDueTraces, traceIdsOf } from "./issues.ts";
+import { scoreFinishedRun } from "./online.ts";
 import { createBatcher } from "./process.ts";
 import { runReplayJob } from "./replay.ts";
 
@@ -231,6 +237,61 @@ setInterval(async () => {
   if (r.fired || r.resolved) console.log(`alerts: ${r.fired} fired, ${r.resolved} resolved`);
 }, 60_000).unref();
 
+// Online scoring: finished runs are judged in the background (bounded, never blocks the scan).
+const ruleCache = new Map<string, { at: number; rules: ReturnType<typeof enabledScoreRules> }>();
+const scoreRulesFor = (projectId: string) => {
+  const hit = ruleCache.get(projectId);
+  if (hit && Date.now() - hit.at < 30_000) return hit.rules;
+  const rules = enabledScoreRules(db, projectId).catch(() => []);
+  ruleCache.set(projectId, { at: Date.now(), rules });
+  return rules;
+};
+const scoreQueue: Array<() => Promise<unknown>> = [];
+let scoring = 0;
+const pumpScores = () => {
+  while (scoring < 4 && scoreQueue.length) {
+    const next = scoreQueue.shift() as () => Promise<unknown>;
+    scoring++;
+    next().finally(() => {
+      scoring--;
+      pumpScores();
+    });
+  }
+};
+const onlineDeps = {
+  rules: scoreRulesFor,
+  already: (ruleId: string, traceId: string) => hasOnlineScore(db, ruleId, traceId),
+  spend: (ruleId: string) => ruleSpend(db, ruleId),
+  judge: async (projectId: string) => {
+    const key = await getProviderKey(db, projectId, "anthropic");
+    if (!key) return null;
+    const client = new Anthropic({
+      apiKey: key.apiKey,
+      baseURL: key.baseUrl ?? undefined,
+      maxRetries: 2,
+    });
+    return async (req: { model: string; system: string; prompt: string }) => {
+      const res = await client.messages.create({
+        model: req.model,
+        max_tokens: 400,
+        system: req.system,
+        messages: [{ role: "user", content: req.prompt }],
+      });
+      const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+      const costUsd = calculateCost(res.model, {
+        promptTokens: res.usage.input_tokens,
+        completionTokens: res.usage.output_tokens,
+        cacheReadTokens: res.usage.cache_read_input_tokens ?? 0,
+        cacheWriteTokens: res.usage.cache_creation_input_tokens ?? 0,
+      });
+      return { text, costUsd: costUsd ?? 0 };
+    };
+  },
+  save: (projectId: string, s: Parameters<typeof saveOnlineScore>[2]) =>
+    saveOnlineScore(db, projectId, s),
+  escalateModel: ONLINE_ESCALATE_MODEL,
+};
+
 const maxRunCost = Number(process.env.AGENTSCOPE_ISSUE_MAX_RUN_COST ?? 1);
 let scanning = false;
 setInterval(async () => {
@@ -288,6 +349,11 @@ setInterval(async () => {
         }
       },
       detect: { maxCostUsd: Number.isFinite(maxRunCost) ? maxRunCost : 1 },
+      onFinished: (projectId, traceId, root) => {
+        if (scoreQueue.length > 1000) return; // shed load rather than grow without bound
+        scoreQueue.push(() => scoreFinishedRun(projectId, traceId, root, onlineDeps));
+        pumpScores();
+      },
     });
     if (r.detected) console.log(`issues: ${r.detected} detections in ${r.scanned} traces`);
   } catch (err) {

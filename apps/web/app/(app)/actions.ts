@@ -11,12 +11,14 @@ import {
   createApiKey,
   createDataset,
   createProject,
+  createScoreRule,
   deleteAlertRule,
   deleteDataset,
   deleteDatasetItem,
   deleteExperiment,
   deleteModelPrice,
   deleteProviderKey,
+  deleteScoreRule,
   deliverAlert,
   getAlertRule,
   getDatasetByName,
@@ -32,6 +34,7 @@ import {
   setIssueStatus,
   setModelPrice,
   setProviderKey,
+  setScoreRuleEnabled,
   updateDatasetItem,
 } from "@agentscope/db";
 import type { Explanation } from "@agentscope/evals";
@@ -450,4 +453,41 @@ export async function deleteModelPriceAction(model: string): Promise<{ ok: boole
   const ok = await deleteModelPrice(db, ctx.project.projectId, model);
   revalidatePath("/settings");
   return { ok };
+}
+
+export async function createScoreRuleAction(input: {
+  name: string;
+  agent: string | null;
+  samplePercent: number;
+  rubric: string;
+  monthlyBudgetUsd: number;
+  escalate: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ctx = await context();
+  try {
+    await createScoreRule(db, ctx.project.projectId, {
+      name: input.name,
+      agent: input.agent,
+      sampleRate: input.samplePercent / 100,
+      rubric: input.rubric,
+      monthlyBudgetUsd: input.monthlyBudgetUsd,
+      escalate: input.escalate,
+    });
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Couldn't save the rule." };
+  }
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+export async function setScoreRuleEnabledAction(id: string, enabled: boolean) {
+  const ctx = await context();
+  await setScoreRuleEnabled(db, ctx.project.projectId, id, enabled);
+  revalidatePath("/settings");
+}
+
+export async function deleteScoreRuleAction(id: string) {
+  const ctx = await context();
+  await deleteScoreRule(db, ctx.project.projectId, id);
+  revalidatePath("/settings");
 }
