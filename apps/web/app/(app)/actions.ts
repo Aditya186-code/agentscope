@@ -34,6 +34,7 @@ import {
   setAlertRuleEnabled,
   setIssueStatus,
   setModelPrice,
+  setProjectRedactPii,
   setProviderKey,
   setScoreRuleEnabled,
   updateDatasetItem,
@@ -311,6 +312,15 @@ export async function deleteExperimentAction(id: string): Promise<{ ok: boolean 
   const ok = await deleteExperiment(db, ctx.project.projectId, id);
   revalidatePath("/experiments");
   return { ok };
+}
+
+// ── Privacy ─────────────────────────────────────────────────────────────────
+
+/** Settings → Privacy form: turns server-side PII masking on/off for the selected project. */
+export async function setRedactPiiAction(form: FormData): Promise<void> {
+  const ctx = await context();
+  await setProjectRedactPii(db, ctx.project.projectId, form.get("on") === "1");
+  revalidatePath("/settings");
 }
 
 // ── Alerts (week 7) ─────────────────────────────────────────────────────────

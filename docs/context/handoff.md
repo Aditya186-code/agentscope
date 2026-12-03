@@ -25,15 +25,18 @@ Settings → Alerts has two new rules:
 
 There was no migration. See decisions.md.
 
+## Also merged: #19 PII masking
+
+Settings → Privacy → **Turn on**. The worker masks inputs, outputs and errors before storing them (migration `0011_redact_pii`).
+
 ## Next (from docs/research/post-week-8-roadmap.md)
 
 In priority order:
 
-1. PII redaction (server-side patterns for email, phone, card and keys, on top of the SDK `redactKeys`).
-2. OTel GenAI dialect adapters on ingest, plus pricing for non-Claude models.
-3. Review queues (humans label runs, which feed datasets).
-4. Multi-agent graph view.
-5. Retention / GDPR delete (per project, plus delete by `userId`).
+1. OTel GenAI dialect adapters on ingest, plus pricing for non-Claude models.
+2. Review queues (humans label runs, which feed datasets).
+3. Multi-agent graph view.
+4. Retention / GDPR delete (per project, plus delete by `userId`).
 
 ## Things only the user can do
 

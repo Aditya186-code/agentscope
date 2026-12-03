@@ -35,6 +35,23 @@ Set `AGENTSCOPE_PROVIDER_KEYS=env` on web and worker. Nothing is stored per proj
 3. Run `pnpm db:rotate-provider-keys` (re-encrypts every key with the new one; reports any it can't open).
 4. Remove `AGENTSCOPE_ENCRYPTION_KEY_PREVIOUS`.
 
+## PII masking
+
+Settings → Privacy → **Turn on** masks personal data in span inputs, outputs and error messages before they are stored:
+
+| Found                                                                                    | Stored as  |
+| ---------------------------------------------------------------------------------------- | ---------- |
+| Email addresses                                                                          | `[email]`  |
+| Phone numbers (`+` international, or US-style `415-555-0123`)                            | `[phone]`  |
+| Card numbers (13–19 digits that pass the Luhn check)                                     | `[card]`   |
+| US SSNs (`123-45-6789`)                                                                  | `[ssn]`    |
+| API keys and tokens: `sk-…`, AWS `AKIA…`, GitHub `ghp_…`, Slack `xox…`, JWTs, `Bearer …` | `[secret]` |
+
+- It happens in the worker, before anything is written. Masked text can't be recovered.
+- If the setting can't be read, the worker masks anyway (fails closed). A change takes up to a minute to apply.
+- Span names, attribute values and already-stored spans aren't changed.
+- The patterns are conservative, so ordinary ids, dates and prices are kept. They won't catch names or street addresses. For those, or to keep data from ever leaving your servers, also use the SDK's `redact` option (`redactKeys()`).
+
 ## What leaves your servers
 
 Nothing, unless you use a feature that calls a model: replay, "Why did this fail?" and online scoring send the relevant trace data to Anthropic with your key. The dashboard loads no third-party scripts or analytics, and its fonts are bundled at build time and served from your own domain.

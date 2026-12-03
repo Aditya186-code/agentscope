@@ -37,6 +37,8 @@ export const projects = pgTable(
       .references(() => organizations.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     slug: text("slug").notNull(),
+    /** Settings → Privacy: mask emails, phones, cards, secrets in span payloads before storing. */
+    redactPii: boolean("redact_pii").notNull().default(false),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("projects_org_slug_idx").on(t.orgId, t.slug)],

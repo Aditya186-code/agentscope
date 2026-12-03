@@ -78,6 +78,13 @@
       "when": 1796262005828,
       "tag": "0010_replay_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796267734911,
+      "tag": "0011_redact_pii",
+      "breakpoints": true
     }
   ]
 }
