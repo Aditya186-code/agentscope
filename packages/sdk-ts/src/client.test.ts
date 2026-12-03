@@ -1,7 +1,7 @@
 import type { IngestEventInput } from "@agentscope/schema";
 import { IngestBatch } from "@agentscope/schema";
 import { describe, expect, it, vi } from "vitest";
-import { AgentScope, redactKeys, wrapAnthropic } from "./index.ts";
+import { AgentScope, BudgetExceededError, redactKeys, wrapAnthropic } from "./index.ts";
 
 const KEY = "as_live_test";
 
@@ -142,6 +142,64 @@ describe("batching", () => {
       await small.span("a", async () => 1);
     });
     expect(small.dropped).toBe(1);
+  });
+});
+
+describe("budget guard", () => {
+  const llm = (n: number) => async (_params?: unknown) => ({
+    model: "claude-opus-5-5",
+    content: [{ type: "text", text: `answer ${n}` }],
+    stop_reason: "end_turn",
+    usage: { input_tokens: 100_000, output_tokens: 1000 }, // $0.40 + $0.02 on Opus 5.5
+  });
+
+  it("stops before the call that would go over maxLlmCalls, with a typed error", async () => {
+    const { scope, events } = setup();
+    const calls = vi.fn(llm(1));
+    const client = wrapAnthropic({ messages: { create: calls } }, scope);
+    const err = await scope
+      .trace("looping-agent", { budget: { maxLlmCalls: 3 } }, async () => {
+        for (let i = 0; i < 10; i++)
+          await client.messages.create({ model: "claude-opus-5-5", max_tokens: 10, messages: [] });
+      })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(BudgetExceededError);
+    expect(err).toMatchObject({ limit: "maxLlmCalls", llmCalls: 3 });
+    expect(calls).toHaveBeenCalledTimes(3); // the 4th never reached the provider
+    await scope.flush();
+    const root = ends(events()).find((e) => e.status === "error");
+    expect(root?.errorMessage).toContain("3 of 3 LLM calls");
+  });
+
+  it("tracks cost across nested spans and stops at maxCostUsd", async () => {
+    const { scope } = setup();
+    const calls = vi.fn(llm(2));
+    const client = wrapAnthropic({ messages: { create: calls } }, scope);
+    const err = await scope
+      .trace("agent", { budget: { maxCostUsd: 1 } }, async (t) => {
+        for (let i = 0; i < 10; i++)
+          await t.span("step", async () =>
+            client.messages.create({ model: "claude-opus-5-5", max_tokens: 10, messages: [] }),
+          );
+      })
+      .catch((e) => e);
+    expect(err).toMatchObject({ name: "BudgetExceededError", limit: "maxCostUsd" });
+    expect(calls).toHaveBeenCalledTimes(3); // $0.42 × 3 = $1.26 ≥ $1
+    expect(err.spentUsd).toBeCloseTo(1.26);
+  });
+
+  it("never throws without a budget, and budgets don't leak between traces", async () => {
+    const { scope } = setup();
+    const calls = vi.fn(llm(3));
+    const client = wrapAnthropic({ messages: { create: calls } }, scope);
+    await scope.trace("limited", { budget: { maxLlmCalls: 1 } }, async () => {
+      await client.messages.create({ model: "claude-opus-5-5", max_tokens: 10, messages: [] });
+    });
+    await scope.trace("free", async () => {
+      for (let i = 0; i < 5; i++)
+        await client.messages.create({ model: "claude-opus-5-5", max_tokens: 10, messages: [] });
+    });
+    expect(calls).toHaveBeenCalledTimes(6);
   });
 });
 

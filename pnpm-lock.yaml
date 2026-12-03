@@ -259,6 +259,10 @@ importers:
         version: 4.6.7
 
   packages/sdk-ts:
+    dependencies:
+      '@agentscope/pricing':
+        specifier: workspace:*
+        version: link:../pricing
     devDependencies:
       '@agentscope/schema':
         specifier: workspace:*
