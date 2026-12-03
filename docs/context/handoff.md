@@ -51,9 +51,11 @@ On the trace page, the **N agents** button (or `g`) opens a lazy-loaded graph. T
 
 In priority order:
 
-1. Claude Code / `anthropic.*` OTel spans (CLIENT/SERVER token rule) + Agent SDK docs page.
-2. Retention / GDPR delete (per project, plus delete by `userId`).
-3. Public-key browser feedback endpoint.
+Done since: #26 Claude Code / Agent SDK / Claude Platform OTel, and retention + delete a user's data (Settings → Privacy).
+
+1. Public-key browser feedback endpoint (thumbs up/down from the customer's frontend).
+2. AgentScope skill file for Claude Code (points at the MCP server).
+3. Tool-use evaluators; full-text search over inputs/outputs.
 
 ## Things only the user can do
 

@@ -1,6 +1,6 @@
 import type { ModelPrice } from "@agentscope/pricing";
 import type { IngestEvent } from "@agentscope/schema";
-import { and, asc, eq, getTableColumns, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, inArray, type SQL, sql } from "drizzle-orm";
 import type { Db } from "./client.ts";
 import { mergeEvents } from "./merge.ts";
 import { type SpanRow, spans } from "./schema.ts";
@@ -142,6 +142,8 @@ export interface WriteOptions {
 }
 
 /** All span reads/writes go through this (Postgres or ClickHouse). */
+export type DeleteFilter = { before: Date } | { userId: string };
+
 export interface SpanStore {
   writeEvents(projectId: string, events: IngestEvent[], opts?: WriteOptions): Promise<number>;
   getTrace(projectId: string, traceId: string): Promise<SpanRow[]>;
@@ -163,6 +165,11 @@ export interface SpanStore {
   /** Several spans with payloads in one query (e.g. every root of a session). Unknown refs are skipped. */
   getSpans(projectId: string, refs: { traceId: string; spanId: string }[]): Promise<SpanRow[]>;
   getOverview(projectId: string, opts: OverviewOptions): Promise<Overview>;
+  /**
+   * Deletes up to `limit` whole traces that started before `before` or have a span with
+   * `userId` (retention / GDPR), and returns their ids. Call again until it returns fewer.
+   */
+  deleteTraces(projectId: string, filter: DeleteFilter, limit?: number): Promise<string[]>;
 }
 
 /** Puts store rows on a regular time grid so charts show gaps as zero. */
@@ -581,5 +588,28 @@ export class PostgresSpanStore implements SpanStore {
       .where(
         and(eq(spans.projectId, projectId), sql`(${spans.traceId}, ${spans.id}) in (${pairs})`),
       );
+  }
+
+  async deleteTraces(projectId: string, filter: DeleteFilter, limit = 5000): Promise<string[]> {
+    const rows =
+      "before" in filter
+        ? await this.db
+            .select({ id: spans.traceId })
+            .from(spans)
+            .where(eq(spans.projectId, projectId))
+            .groupBy(spans.traceId)
+            .having(sql`min(${spans.startTime}) < ${filter.before.toISOString()}::timestamptz`)
+            .limit(limit)
+        : await this.db
+            .selectDistinct({ id: spans.traceId })
+            .from(spans)
+            .where(and(eq(spans.projectId, projectId), eq(spans.userId, filter.userId)))
+            .limit(limit);
+    const ids = rows.map((r) => r.id);
+    if (ids.length)
+      await this.db
+        .delete(spans)
+        .where(and(eq(spans.projectId, projectId), inArray(spans.traceId, ids)));
+    return ids;
   }
 }

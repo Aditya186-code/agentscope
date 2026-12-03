@@ -292,6 +292,75 @@ describe.each(stores)("%s span store", (_kind, store) => {
   });
 });
 
+describe.each(stores)("%s deleteTraces", (_kind, store) => {
+  const root = (trace: string, start: string, userId?: string): IngestEvent[] => [
+    {
+      type: "span-start",
+      span: {
+        id: `${trace}-r`,
+        traceId: trace,
+        parentId: null,
+        name: "agent",
+        type: "agent",
+        startTime: start,
+        userId,
+        tags: [],
+        attributes: {},
+      },
+    },
+    {
+      type: "span-start",
+      span: {
+        id: `${trace}-c`,
+        traceId: trace,
+        parentId: `${trace}-r`,
+        name: "tool",
+        type: "tool",
+        startTime: start,
+        tags: [],
+        attributes: {},
+      },
+    },
+  ];
+
+  it("deletes whole traces by age or by user, in batches, only in this project", async () => {
+    const newProject = async () => {
+      const [org] = await db
+        .insert(organizations)
+        .values({ name: "d", slug: `d-${crypto.randomUUID()}` })
+        .returning();
+      const [p] = await db
+        .insert(projects)
+        .values({ orgId: org?.id as string, name: "d", slug: "d" })
+        .returning();
+      return p?.id as string;
+    };
+    const pid = await newProject();
+    const other = await newProject();
+    await store.writeEvents(pid, [
+      ...root("old1", "2026-01-01T00:00:00.000Z"),
+      ...root("old2", "2026-01-02T00:00:00.000Z"),
+      ...root("new1", "2026-12-01T00:00:00.000Z", "alice"),
+      ...root("new2", "2026-12-01T00:00:00.000Z", "bob"),
+    ]);
+    await store.writeEvents(other, root("old1", "2026-01-01T00:00:00.000Z", "alice"));
+
+    const before = new Date("2026-06-01T00:00:00.000Z");
+    const first = await store.deleteTraces(pid, { before }, 1);
+    expect(first).toHaveLength(1);
+    const second = await store.deleteTraces(pid, { before }, 10);
+    expect([...first, ...second].sort()).toEqual(["old1", "old2"]);
+    expect(await store.deleteTraces(pid, { before }, 10)).toEqual([]);
+
+    expect(await store.deleteTraces(pid, { userId: "alice" })).toEqual(["new1"]);
+    expect(await store.getTraceSpans(pid, "new1")).toEqual([]);
+    expect(await store.getTraceSpans(pid, "old1")).toEqual([]);
+    expect(await store.getTraceSpans(pid, "new2")).toHaveLength(2);
+    expect((await store.listTraces(pid)).traces.map((t) => t.traceId)).toEqual(["new2"]);
+    expect(await store.getTraceSpans(other, "old1")).toHaveLength(2); // other project untouched
+  });
+});
+
 describe("purgeDeletedProjects (clickhouse)", () => {
   it("removes rows of projects missing from Postgres, keeps the rest", async () => {
     const ch = createClickHouse(TEST_CLICKHOUSE_URL);

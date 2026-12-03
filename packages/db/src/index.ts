@@ -14,6 +14,7 @@ export * from "./pii.ts";
 export * from "./prompt-version.ts";
 export * from "./provider-keys.ts";
 export * from "./replay-batches.ts";
+export * from "./retention.ts";
 export * from "./reviews.ts";
 export * from "./schema.ts";
 export * from "./span-store.ts";

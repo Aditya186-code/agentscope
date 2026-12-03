@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import {
   alertUrl,
+  applyRetention,
   countOpenIssues,
   createClickHouse,
   createDb,
@@ -410,6 +411,16 @@ if (spanStoreKind() === "clickhouse") {
   setTimeout(purge, 5_000).unref();
   setInterval(purge, 60 * 60_000).unref();
 }
+
+// Per-project retention (Settings → Privacy): delete traces older than N days, hourly.
+const sweepRetention = () =>
+  applyRetention(db, store)
+    .then((r) => {
+      for (const p of r) console.log(`retention: deleted ${p.deleted} traces of ${p.projectId}`);
+    })
+    .catch((err) => console.warn("retention sweep failed", err));
+setTimeout(sweepRetention, 10_000).unref();
+setInterval(sweepRetention, 60 * 60_000).unref();
 
 console.log(
   `worker consuming "${INGEST_QUEUE}" → ${spanStoreKind()} (concurrency ${WORKER_CONCURRENCY})`,

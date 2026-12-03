@@ -46,3 +46,52 @@ test("PII masking: with it on, emails and card numbers never reach storage", asy
   await expect(page.getByText("jane.doe@example.com")).toHaveCount(0);
   await expect(page.getByText(/order 551/).first()).toBeVisible(); // ordinary numbers kept
 });
+
+test("retention setting sticks; deleting a user's data erases only their traces", async ({
+  page,
+}) => {
+  await signUp(page);
+  const key = await createKey(page);
+
+  const send = async (name: string, userId: string) => {
+    const id = randomUUID();
+    const t = new Date(Date.now() - 5_000).toISOString();
+    const res = await fetch(`${INGEST}/v1/ingest`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        batch: [
+          {
+            type: "span-start",
+            span: { id, traceId: id, name, type: "agent", startTime: t, userId },
+          },
+        ],
+      }),
+    });
+    expect(res.status).toBe(202);
+  };
+  await send("erase-me-run", "user-erase");
+  await send("keep-me-run", "user-keep");
+  await expect(async () => {
+    await page.goto("/traces");
+    await expect(page.getByText("erase-me-run")).toBeVisible({ timeout: 1_000 });
+    await expect(page.getByText("keep-me-run")).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 20_000, intervals: [1_000] });
+
+  await page.goto("/settings");
+  await page.locator("#retention-days").selectOption("30");
+  await page.getByRole("button", { name: "Save retention" }).click();
+  await page.reload();
+  await expect(page.locator("#retention-days")).toHaveValue("30");
+
+  await page.getByLabel("User id to erase").fill("user-erase");
+  await page.getByRole("button", { name: "Delete data" }).click(); // blocked: not confirmed
+  await expect(page.getByText(/Deleted \d+ trace/)).toHaveCount(0);
+  await page.getByLabel("This can't be undone").check();
+  await page.getByRole("button", { name: "Delete data" }).click();
+  await expect(page.getByText("Deleted 1 trace.")).toBeVisible();
+
+  await page.goto("/traces");
+  await expect(page.getByText("keep-me-run")).toBeVisible();
+  await expect(page.getByText("erase-me-run")).toHaveCount(0);
+});

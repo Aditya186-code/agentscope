@@ -9,14 +9,16 @@ import {
   listProviderKeys,
   listScoreRules,
   projectRedactsPii,
+  projectRetentionDays,
   providerKeyMode,
+  RETENTION_CHOICES,
   unpricedModels,
 } from "@agentscope/db";
 import type { Metadata } from "next";
 import { fmtAgo } from "@/lib/format";
 import { db, traceFacets } from "@/lib/server";
 import { requireContext } from "@/lib/session";
-import { setRedactPiiAction } from "../actions";
+import { deleteUserDataAction, setRedactPiiAction, setRetentionAction } from "../actions";
 import { AlertsPanel } from "./alerts-panel";
 import { KeysPanel } from "./keys-panel";
 import { ModelPricesPanel } from "./model-prices-panel";
@@ -26,9 +28,14 @@ import { ScoreRulesPanel } from "./score-rules-panel";
 export const metadata: Metadata = { title: "Settings · AgentScope" };
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ erased?: string }>;
+}) {
   const { project } = await requireContext();
-  const [keys, providerKeys, rules, events, prices, facets, scoreRules, redactPii] =
+  const { erased } = await searchParams;
+  const [keys, providerKeys, rules, events, prices, facets, scoreRules, redactPii, retention] =
     await Promise.all([
       listApiKeys(db, project.projectId),
       listProviderKeys(db, project.projectId),
@@ -38,6 +45,7 @@ export default async function SettingsPage() {
       traceFacets(project.projectId),
       listScoreRules(db, project.projectId),
       projectRedactsPii(db, project.projectId),
+      projectRetentionDays(db, project.projectId),
     ]);
   const anthropic = providerKeys.find((k) => k.provider === "anthropic");
   const envKeys = providerKeyMode() === "env";
@@ -217,7 +225,7 @@ export default async function SettingsPage() {
           )}
         </section>
 
-        <section className="flex flex-col gap-3">
+        <section id="privacy" className="flex flex-col gap-3 scroll-mt-4">
           <div className="flex flex-col gap-1">
             <h2 className="text-[14px] font-semibold">Privacy</h2>
             <p className="text-muted max-w-[65ch]">
@@ -240,6 +248,73 @@ export default async function SettingsPage() {
             >
               {redactPii ? "Turn off" : "Turn on"}
             </button>
+          </form>
+
+          <form action={setRetentionAction} className="flex items-center gap-3 flex-wrap">
+            <label htmlFor="retention-days">Keep traces for</label>
+            <select
+              id="retention-days"
+              name="days"
+              defaultValue={retention === null ? "" : String(retention)}
+              className="h-8 px-2 rounded-md border border-line bg-surface"
+            >
+              <option value="">forever</option>
+              {RETENTION_CHOICES.map((d) => (
+                <option key={d} value={d}>
+                  {d} days
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              aria-label="Save retention"
+              className="h-8 px-3 rounded-md border border-line hover:border-accent hover:text-accent font-medium text-[13px]"
+            >
+              Save
+            </button>
+            <span className="text-faint text-[12px]">
+              Older traces are deleted every hour, with their scores, reviews and explanations.
+              Datasets and experiments are kept.
+            </span>
+          </form>
+
+          <form
+            action={deleteUserDataAction}
+            className="flex flex-col gap-2 border border-line rounded-lg bg-surface px-4 py-3 max-w-[680px]"
+          >
+            <span className="font-medium">Delete a user&apos;s data</span>
+            <span className="text-muted text-[13px]">
+              Erases every trace with this user id (the SDK&apos;s{" "}
+              <code className="font-mono text-[12px]">userId</code>, OTel{" "}
+              <code className="font-mono text-[12px]">user.id</code>) and what was derived from it.
+              Check datasets separately: items copied into them are kept.
+            </span>
+            <div className="flex items-center gap-3 flex-wrap">
+              <input
+                id="erase-user"
+                name="userId"
+                required
+                maxLength={256}
+                placeholder="user id"
+                aria-label="User id to erase"
+                className="h-8 px-2 rounded-md border border-line bg-bg font-mono text-[12px] w-[260px]"
+              />
+              <label className="flex items-center gap-2 text-[13px]">
+                <input type="checkbox" name="confirm" required />
+                This can&apos;t be undone
+              </label>
+              <button
+                type="submit"
+                className="h-8 px-3 rounded-md border border-error text-error hover:bg-error-soft font-medium text-[13px]"
+              >
+                Delete data
+              </button>
+            </div>
+            {erased !== undefined && (
+              <span role="status" className="text-[13px]">
+                Deleted {Number(erased) || 0} trace{Number(erased) === 1 ? "" : "s"}.
+              </span>
+            )}
           </form>
         </section>
 

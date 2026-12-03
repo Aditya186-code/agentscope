@@ -3,6 +3,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { mergeEvents } from "../merge.ts";
 import type { SpanInsert, SpanRow } from "../schema.ts";
 import {
+  type DeleteFilter,
   decodeCursor,
   fillBuckets,
   type ListSessionsOptions,
@@ -624,6 +625,32 @@ export class ClickHouseSpanStore implements SpanStore {
       ),
       totals: point(totals[0]),
     };
+  }
+
+  async deleteTraces(projectId: string, filter: DeleteFilter, limit = 5000): Promise<string[]> {
+    const rs = await this.ch.query({
+      query:
+        "before" in filter
+          ? `SELECT trace_id FROM traces WHERE project_id = {projectId:String}
+               GROUP BY trace_id HAVING min(start_time) < {before:DateTime64(3)} LIMIT {limit:UInt32}`
+          : `SELECT DISTINCT trace_id FROM spans
+               WHERE project_id = {projectId:String} AND user_id = {userId:String} LIMIT {limit:UInt32}`,
+      query_params: {
+        projectId,
+        limit,
+        ...("before" in filter ? { before: toCh(filter.before) } : { userId: filter.userId }),
+      },
+      format: "JSONEachRow",
+    });
+    const ids = (await rs.json<{ trace_id: string }>()).map((r) => r.trace_id);
+    // Lightweight deletes; spans first (traces is fed from spans by a materialized view).
+    if (ids.length)
+      for (const table of ["spans", "traces"])
+        await this.ch.command({
+          query: `DELETE FROM ${table} WHERE project_id = {projectId:String} AND trace_id IN {ids:Array(String)}`,
+          query_params: { projectId, ids },
+        });
+    return ids;
   }
 }
 

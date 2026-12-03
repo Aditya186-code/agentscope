@@ -52,6 +52,16 @@ Settings → Privacy → **Turn on** masks personal data in span inputs, outputs
 - Span names, attribute values and already-stored spans aren't changed.
 - The patterns are conservative, so ordinary ids, dates and prices are kept. They won't catch names or street addresses. For those, or to keep data from ever leaving your servers, also use the SDK's `redact` option (`redactKeys()`).
 
+## Retention and deletion
+
+**Retention.** Settings → Privacy → **Keep traces for** 7, 14, 30, 90, 180 or 365 days. The default is forever. The worker checks every hour and deletes whole traces whose first span is older than that. It also deletes what was derived from them: issue links, "Why did this fail?" answers, online scores, review-queue items and replay results. Issue counts keep their history.
+
+**Deleting one user's data** (for example, a GDPR erasure request): Settings → Privacy → **Delete a user's data**. Enter the user id your agent sends (SDK `userId`, OTel `user.id` / `enduser.id`), tick the confirmation and click **Delete data**. Every trace with a span carrying that id is deleted at once, together with the data derived from it, and the page shows how many traces were removed.
+
+Both kinds of deletion work the same way in Postgres and ClickHouse. ClickHouse uses lightweight deletes, so the data is gone from queries at once and from disk at the next merge.
+
+**Kept on purpose:** dataset items and experiment results. They are copies you chose to keep, so remove a user's examples from your datasets yourself. Deleting a project removes all of its data.
+
 ## What leaves your servers
 
 Nothing, unless you use a feature that calls a model: replay, "Why did this fail?" and online scoring send the relevant trace data to Anthropic with your key. The dashboard loads no third-party scripts or analytics, and its fonts are bundled at build time and served from your own domain.
