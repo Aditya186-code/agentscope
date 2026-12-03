@@ -93,6 +93,7 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - [x] Prompt version tracking: auto hash of system prompt + tools on every LLM span; Prompts page compares error rate, latency, cost, score, issue rate per version
 - [x] Cost advice ("Spend less" on Overview): cache hit rate + $ saved per model, tips with monthly $ (cache the prefix, stabilize prefix, unused cache writes, smaller model)
 - [x] Batch replay: edit a prompt version's (or an issue's) system prompt, replay up to 50 runs, fixed / broke / changed / same per run
+- [x] Big traces: virtualized span tree (10k spans: open 8.2 s → 2.1 s, j/k 1.2 s → ~45 ms per key, 44 DOM rows instead of 10,001)
 
 ## Later (month 3+)
 
