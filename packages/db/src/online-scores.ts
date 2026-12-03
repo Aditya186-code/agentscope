@@ -168,3 +168,29 @@ export async function onlineScoresForTrace(
     .innerJoin(scoreRules, eq(scoreRules.id, onlineScores.ruleId))
     .where(and(eq(onlineScores.projectId, projectId), eq(onlineScores.traceId, traceId)));
 }
+
+/** Quality of a set of runs: average online score and how many runs hit an issue. */
+export async function traceQuality(
+  db: Db,
+  projectId: string,
+  traceIds: string[],
+): Promise<{ scored: number; avgScore: number | null; issueRuns: number }> {
+  if (traceIds.length === 0) return { scored: 0, avgScore: null, issueRuns: 0 };
+  const ids = sql`(${sql.join(
+    traceIds.map((t) => sql`${t}`),
+    sql`, `,
+  )})`;
+  const rows = await db.execute<{ scored: number; avg: number | null; issue_runs: number }>(sql`
+    select
+      (select count(*)::int from online_scores where project_id = ${projectId} and trace_id in ${ids}) as scored,
+      (select avg(score)::float8 from online_scores where project_id = ${projectId} and trace_id in ${ids}) as avg,
+      (select count(distinct it.trace_id)::int from issue_traces it join issues i on i.id = it.issue_id
+        where i.project_id = ${projectId} and it.trace_id in ${ids}) as issue_runs
+  `);
+  const r = [...rows][0];
+  return {
+    scored: Number(r?.scored ?? 0),
+    avgScore: r?.avg == null ? null : Number(r.avg),
+    issueRuns: Number(r?.issue_runs ?? 0),
+  };
+}

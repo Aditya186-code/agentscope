@@ -90,6 +90,7 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 - [x] Sessions: runs sharing a session id as one conversation; pushback / asked-again turns flagged
 - [x] Online scoring: sampled rubric judges on production runs, cheap-first cascade (rules → Haiku → Opus if unsure), monthly budget cap
 - [x] Read API (`/api/v1/*`) + `agentscope mcp` server for Claude Code / Cursor; read-only vs ingest key scopes
+- [x] Prompt version tracking: auto hash of system prompt + tools on every LLM span; Prompts page compares error rate, latency, cost, score, issue rate per version
 
 ## Later (month 3+)
 

@@ -38,6 +38,8 @@ export interface TraceFilters {
   userId?: string;
   /** Exact session id (multi-turn conversations). */
   sessionId?: string;
+  /** Any LLM call in the trace used this prompt version (`prompt.version` attribute). */
+  promptVersion?: string;
   since?: Date;
   minCostUsd?: number;
   minDurationMs?: number;
@@ -55,6 +57,24 @@ export interface SessionSummary {
   userId: string | null;
   /** Input of the first trace (what the user asked first). */
   firstInput: unknown;
+}
+
+/** One prompt version (system prompt + tools hash) and how its LLM calls did. */
+export interface PromptVersionSummary {
+  version: string;
+  /** Most used model with it. */
+  model: string | null;
+  calls: number;
+  traces: number;
+  errors: number;
+  firstSeen: Date | null;
+  lastSeen: Date | null;
+  avgMs: number | null;
+  costUsd: number;
+  tokens: number;
+  /** Latest call, to show the prompt text. */
+  sampleTraceId: string;
+  sampleSpanId: string;
 }
 
 export interface ListSessionsOptions {
@@ -114,6 +134,13 @@ export interface SpanStore {
   getTraceFacets(projectId: string): Promise<TraceFacets>;
   /** Most recently active sessions first. */
   listSessions(projectId: string, opts?: ListSessionsOptions): Promise<SessionSummary[]>;
+  /** Prompt versions seen since `since` (default 30 days), most recently used first. */
+  listPromptVersions(
+    projectId: string,
+    opts?: ListSessionsOptions,
+  ): Promise<PromptVersionSummary[]>;
+  /** Trace ids that used a prompt version (newest first). */
+  promptVersionTraceIds(projectId: string, version: string, limit?: number): Promise<string[]>;
   getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]>;
   getSpan(projectId: string, traceId: string, spanId: string): Promise<SpanRow | null>;
   getOverview(projectId: string, opts: OverviewOptions): Promise<Overview>;
@@ -218,6 +245,10 @@ export class PostgresSpanStore implements SpanStore {
     if (f.model)
       where.push(
         sql`exists (select 1 from spans m where m.project_id = r.project_id and m.trace_id = r.trace_id and m.model = ${f.model})`,
+      );
+    if (f.promptVersion)
+      where.push(
+        sql`exists (select 1 from spans m where m.project_id = r.project_id and m.trace_id = r.trace_id and m.attributes->>'prompt.version' = ${f.promptVersion})`,
       );
     if (f.status === "error") where.push(sql`(a.has_error or r.status = 'error')`);
     if (f.status === "ok")
@@ -330,6 +361,66 @@ export class PostgresSpanStore implements SpanStore {
       userId: r.user_id,
       firstInput: r.first_input,
     }));
+  }
+
+  async listPromptVersions(
+    projectId: string,
+    opts: ListSessionsOptions = {},
+  ): Promise<PromptVersionSummary[]> {
+    const since = opts.since ?? new Date(Date.now() - 30 * 86_400_000);
+    const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+    const rows = await this.db.execute<{
+      version: string;
+      model: string | null;
+      calls: number;
+      traces: number;
+      errors: number;
+      first_seen: string | null;
+      last_seen: string | null;
+      avg_ms: number | null;
+      cost_usd: string | null;
+      tokens: string | null;
+      sample_trace: string;
+      sample_span: string;
+    }>(sql`
+      select attributes->>'prompt.version' as version, mode() within group (order by model) as model,
+             count(*)::int as calls, count(distinct trace_id)::int as traces,
+             count(*) filter (where status = 'error')::int as errors,
+             min(start_time) as first_seen, max(start_time) as last_seen,
+             avg(extract(epoch from (end_time - start_time)) * 1000)::float8 as avg_ms,
+             sum(cost_usd) as cost_usd,
+             sum(coalesce(prompt_tokens,0) + coalesce(completion_tokens,0)
+               + coalesce(cache_read_tokens,0) + coalesce(cache_write_tokens,0)) as tokens,
+             (array_agg(trace_id order by start_time desc))[1] as sample_trace,
+             (array_agg(id order by start_time desc))[1] as sample_span
+      from spans
+      where project_id = ${projectId} and type = 'llm' and attributes ? 'prompt.version'
+        and start_time >= ${since.toISOString()}::timestamptz
+      group by 1 order by last_seen desc limit ${limit}
+    `);
+    return [...rows].map((r) => ({
+      version: r.version,
+      model: r.model,
+      calls: r.calls,
+      traces: r.traces,
+      errors: r.errors,
+      firstSeen: r.first_seen ? new Date(r.first_seen) : null,
+      lastSeen: r.last_seen ? new Date(r.last_seen) : null,
+      avgMs: r.avg_ms == null ? null : Number(r.avg_ms),
+      costUsd: Number(r.cost_usd ?? 0),
+      tokens: Number(r.tokens ?? 0),
+      sampleTraceId: r.sample_trace,
+      sampleSpanId: r.sample_span,
+    }));
+  }
+
+  async promptVersionTraceIds(projectId: string, version: string, limit = 500) {
+    const rows = await this.db.execute<{ trace_id: string }>(sql`
+      select trace_id from spans
+      where project_id = ${projectId} and type = 'llm' and attributes->>'prompt.version' = ${version}
+      group by trace_id order by max(start_time) desc limit ${Math.min(limit, 5000)}
+    `);
+    return [...rows].map((r) => r.trace_id);
   }
 
   /** Values for the filter dropdowns, from the last 30 days. */
