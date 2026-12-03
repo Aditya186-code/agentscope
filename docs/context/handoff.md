@@ -55,7 +55,7 @@ Done since: #26 Claude Code / Agent SDK / Claude Platform OTel, and retention + 
 
 1. (done) Browser feedback endpoint.
 2. (done) Claude Code skill: `agentscope skill install` (packages/cli/skill/SKILL.md).
-3. (done) Tool-use evaluators (`tool_called`, `tool_sequence`, `tool_success`). (done) Full-text search over every span's input/output/error with `input:`/`output:`. Next: A2A trace context.
+3. (done) Tool-use evaluators (`tool_called`, `tool_sequence`, `tool_success`). (done) Full-text search over every span's input/output/error with `input:`/`output:`. (done) A2A / HTTP trace context (W3C traceparent, both SDKs).
 
 ## Things only the user can do
 

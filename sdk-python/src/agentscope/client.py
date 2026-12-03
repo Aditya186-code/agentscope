@@ -16,13 +16,14 @@ import json
 import logging
 import os
 import random as _random
+import re
+import secrets
 import threading
 import time
 import traceback
 import urllib.error
 import urllib.request
-import uuid
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ._json import to_json_safe
 
@@ -268,7 +269,8 @@ class AgentScope:
 
         Use as ``@scope.trace``, ``@scope.trace("name", ...)``, ``with scope.trace(...)``
         or ``async with scope.trace(...)``. Options: ``input``, ``model``, ``provider``,
-        ``tags``, ``attributes``, ``user_id``, ``session_id``.
+        ``tags``, ``attributes``, ``user_id``, ``session_id``, and ``parent`` (a W3C
+        traceparent, or headers / A2A metadata carrying one) to continue a remote trace.
         """
         if callable(name):
             return _SpanSpec(self, None, True, {"type": type, **opts})(name)
@@ -293,6 +295,25 @@ class AgentScope:
         """The span running in this context, e.g. to ``set(usage=...)`` from a decorated function."""
         ctx = self._var.get()
         return ctx.handle if ctx else None
+
+    def traceparent(self) -> Optional[str]:
+        """The current span as a W3C ``traceparent`` (None outside a span)."""
+        ctx = self._var.get()
+        if ctx is None or not (_TRACEPARENT.match(f"00-{ctx.trace_id}-{ctx.span_id}-01")):
+            return None
+        return f"00-{ctx.trace_id}-{ctx.span_id}-{'01' if ctx.sampled else '00'}"
+
+    def inject(self, carrier: Any) -> Any:
+        """Add ``traceparent`` for the current span to HTTP headers or A2A message metadata
+        (any mutable mapping), so the agent you call can continue this trace with
+        ``scope.trace(name, parent=...)``. Returns the carrier. Never raises."""
+        tp = self.traceparent()
+        if tp:
+            try:
+                carrier["traceparent"] = tp
+            except Exception as e:
+                self._warn("inject", f"could not inject traceparent: {e}")
+        return carrier
 
     def flush(self, timeout: Optional[float] = None) -> bool:
         """Send everything queued; blocks until done or ``timeout`` seconds pass.
@@ -322,7 +343,7 @@ class AgentScope:
             return self._start_inner(name, new_trace, opts)
         except Exception as e:
             self._warn("internal", f"internal error: {e}")
-            ctx = _Ctx(_new_id(), _new_id(), None, None, False)
+            ctx = _Ctx(_new_trace_id(), _new_id(), None, None, False)
             handle = SpanHandle(self, ctx, name, "custom")
             ctx.handle = handle
             return handle
@@ -339,9 +360,13 @@ class AgentScope:
             sampled = parent.sampled  # children follow their trace's decision
         else:
             sampled = self.sample_rate >= 1 or self._random() < self.sample_rate
-        ctx = _Ctx(
-            parent.trace_id if parent else _new_id(), _new_id(), session_id, user_id, sampled
-        )
+        # A remote parent (another agent/process, via ``parent=``) continues its trace.
+        remote = parse_traceparent(opts.get("parent")) if new_trace and opts.get("parent") else None
+        if remote:
+            sampled = remote[2]
+        trace_id = parent.trace_id if parent else (remote[0] if remote else _new_trace_id())
+        parent_id = parent.span_id if parent else (remote[1] if remote else None)
+        ctx = _Ctx(trace_id, _new_id(), session_id, user_id, sampled)
         handle = SpanHandle(self, ctx, name, span_type)
         ctx.handle = handle
         if opts.get("model"):
@@ -352,7 +377,7 @@ class AgentScope:
         span: Dict[str, Any] = {
             "id": ctx.span_id,
             "traceId": ctx.trace_id,
-            "parentId": parent.span_id if parent else None,
+            "parentId": parent_id,
             "name": name,
             "type": span_type,
             "startTime": _now(),
@@ -543,7 +568,38 @@ def _now() -> str:
 
 
 def _new_id() -> str:
-    return str(uuid.uuid4())
+    """16 hex chars: a W3C span id."""
+    return secrets.token_hex(8)
+
+
+def _new_trace_id() -> str:
+    """32 hex chars: a W3C trace id, so OpenTelemetry services can join the trace."""
+    return secrets.token_hex(16)
+
+
+_TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$")
+
+
+def parse_traceparent(carrier: Any) -> Optional[Tuple[str, str, bool]]:
+    """``(trace_id, span_id, sampled)`` from a W3C traceparent string, HTTP headers or A2A
+    message metadata (any mapping with a ``traceparent`` key, any case). None if invalid."""
+    try:
+        value = carrier
+        if carrier is not None and not isinstance(carrier, str):
+            value = None
+            keys = carrier.keys() if hasattr(carrier, "keys") else []
+            for k in keys:
+                if str(k).lower() == "traceparent":
+                    value = carrier[k]
+                    break
+        if not isinstance(value, str):
+            return None
+        m = _TRACEPARENT.match(value.strip().lower())
+        if not m or set(m.group(1)) == {"0"} or set(m.group(2)) == {"0"}:
+            return None
+        return m.group(1), m.group(2), (int(m.group(3), 16) & 1) == 1
+    except Exception:
+        return None
 
 
 def _reset(var: contextvars.ContextVar, token: Any) -> None:

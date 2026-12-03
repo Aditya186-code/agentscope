@@ -3,7 +3,7 @@
 from .anthropic_wrapper import wrap_anthropic
 from .mcp_wrapper import wrap_mcp_session
 from .openai_wrapper import wrap_openai
-from .client import AgentScope, SpanHandle, describe_error, get_default_scope
+from .client import AgentScope, SpanHandle, describe_error, get_default_scope, parse_traceparent
 from .redact import redact_keys
 
 __all__ = [
@@ -11,6 +11,7 @@ __all__ = [
     "SpanHandle",
     "describe_error",
     "get_default_scope",
+    "parse_traceparent",
     "redact_keys",
     "wrap_anthropic",
     "wrap_mcp_session",

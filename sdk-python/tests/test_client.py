@@ -4,7 +4,7 @@ import unittest
 
 from _support import FakeIngest, check_event, collect
 
-from agentscope import AgentScope, describe_error, redact_keys
+from agentscope import AgentScope, describe_error, parse_traceparent, redact_keys
 
 
 def make(**kw):
@@ -468,3 +468,50 @@ class TransportTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+TP = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+
+
+class TraceContextTest(unittest.TestCase):
+    def test_w3c_ids_and_inject(self):
+        scope, events = make()
+        with scope.trace("planner"):
+            with scope.span("call billing agent"):
+                meta = scope.inject({"kind": "message"})
+        st = starts(events)
+        root, call = st["planner"], st["call billing agent"]
+        self.assertRegex(root["traceId"], r"^[0-9a-f]{32}$")
+        self.assertRegex(call["id"], r"^[0-9a-f]{16}$")
+        self.assertEqual(meta, {"kind": "message", "traceparent": f"00-{root['traceId']}-{call['id']}-01"})
+        self.assertIsNone(scope.traceparent())  # outside any span
+        self.assertEqual(scope.inject({}), {})
+
+    def test_continue_remote_trace(self):
+        scope, events = make()
+        with scope.trace("billing-agent", parent={"TraceParent": TP}):
+            with scope.span("lookup"):
+                pass
+        with scope.trace("malformed", parent="00-xyz"):
+            pass
+        st = starts(events)
+        self.assertEqual(st["billing-agent"]["traceId"], "4bf92f3577b34da6a3ce929d0e0e4736")
+        self.assertEqual(st["billing-agent"]["parentId"], "00f067aa0ba902b7")
+        self.assertEqual(st["lookup"]["parentId"], st["billing-agent"]["id"])
+        self.assertIsNone(st["malformed"]["parentId"])
+        self.assertNotEqual(st["malformed"]["traceId"], st["billing-agent"]["traceId"])
+
+    def test_unsampled_parent_drops_trace(self):
+        scope, events = make()
+        with scope.trace("billing-agent", parent=TP[:-2] + "00"):
+            pass
+        self.assertEqual(starts(events), {})
+
+    def test_parse_traceparent(self):
+        self.assertEqual(
+            parse_traceparent(TP), ("4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7", True)
+        )
+        self.assertIsNone(parse_traceparent(f"00-{'0' * 32}-00f067aa0ba902b7-01"))
+        self.assertIsNone(parse_traceparent({"traceparent": 42}))
+        self.assertIsNone(parse_traceparent(None))
+        self.assertIsNone(parse_traceparent(object()))

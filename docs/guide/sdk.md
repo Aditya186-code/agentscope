@@ -2,7 +2,7 @@
 
 Package `@agentscope/sdk` (source: `packages/sdk-ts/src`). It is a private workspace package for now: add `"@agentscope/sdk": "workspace:*"` to a package in this repo. Node only (it uses `node:async_hooks` and `node:crypto`).
 
-Exports: `AgentScope`, `wrapAnthropic`, `redactKeys`, `describeError`, `getDefaultScope`, and the types `AgentScopeOptions`, `SpanOptions`, `SpanHandle`, `SpanUpdate`, `Redactor`, `ToolCall`.
+Exports: `AgentScope`, `wrapAnthropic`, `redactKeys`, `describeError`, `getDefaultScope`, and the types `AgentScopeOptions`, `SpanOptions`, `SpanHandle`, `SpanUpdate`, `Redactor`, `ToolCall`, `TraceCarrier`, and `parseTraceparent`.
 
 ## Quick example
 
@@ -78,6 +78,7 @@ Concurrent traces stay separate; spans started inside `Promise.all` all attach t
 | `userId`     | `string`                                                | Meant for traces; inherited by child spans. Filterable in the dashboard.                                                                                                                                   |
 | `sessionId`  | `string`                                                | Meant for traces; inherited by child spans.                                                                                                                                                                |
 | `budget`     | `{ maxCostUsd?: number; maxLlmCalls?: number }`         | Opt-in, on traces only. See [Budget guard](#budget-guard).                                                                                                                                                 |
+| `parent`     | `string \| Headers \| object`                           | On traces only. Continue another agent's trace: a W3C `traceparent`, or headers / A2A metadata carrying one. See [Agents calling agents](#agents-calling-agents-a2a-http).                                 |
 | `toolCalls`  | `ToolCall[]`                                            | On traces only. Every tool span that ends in the trace (or in a trace started inside it) is pushed here, sampled or not: `{ name, input, output, error? }`. Used by [tool scorers](evals.md#tool-scorers). |
 
 ### `SpanHandle`
@@ -189,6 +190,32 @@ try {
 - Cost is computed from the model's token usage with the same price table as the dashboard. Models missing from that table count toward `maxLlmCalls` but add $0.
 - LLM calls are counted even in traces that sampling skipped.
 - Without a `budget`, nothing changes. This is the only place the SDK throws on purpose, and you have to opt in.
+
+## Agents calling agents (A2A, HTTP)
+
+When one agent calls another (an A2A message, an HTTP request, a queue job), pass the trace along and both show up as **one trace**, with the callee's spans under the caller's step. It uses the W3C `traceparent` format, so it also joins with OpenTelemetry services and the [Python SDK](../../sdk-python/README.md).
+
+Caller: add the current span to the message metadata or request headers.
+
+```ts
+await scope.span("ask billing agent", { type: "tool" }, async () => {
+  const message = { role: "user", parts: [{ kind: "text", text }], metadata: scope.inject({}) };
+  return a2aClient.sendMessage({ message });
+  // HTTP: fetch(url, { headers: scope.inject({ "content-type": "application/json" }) })
+});
+```
+
+Callee: continue that trace.
+
+```ts
+await scope.trace("billing-agent", { parent: message.metadata /* or req.headers */ }, run);
+```
+
+- `scope.inject(carrier)` sets `carrier.traceparent` (or `headers.set(...)` on a `Headers`) and returns the carrier. Outside a span it does nothing. `scope.traceparent()` returns the string itself.
+- `parent` accepts the string, a `Headers`, or any object with a `traceparent` key (any case). A missing or malformed value starts a new trace as usual.
+- Both agents must send to the **same project**. If the caller isn't traced by AgentScope, the callee's spans have no root and won't be listed, so only pass `parent` from callers you trace.
+- The caller's sampling decision wins (flag `01` / `00`), so a trace is complete or absent across agents.
+- Span ids are W3C-shaped (32-hex trace id, 16-hex span id).
 
 ## End-user feedback
 
