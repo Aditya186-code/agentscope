@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/overview", label: "Overview" },
   { href: "/traces", label: "Traces" },
   { href: "/issues", label: "Issues" },
+  { href: "/sessions", label: "Sessions" },
   { href: "/datasets", label: "Datasets" },
   { href: "/experiments", label: "Experiments" },
   { href: "/settings", label: "Settings" },

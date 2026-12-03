@@ -61,6 +61,10 @@ All filter state lives in the URL, so reload, the back button and shared links w
 
 Invalid values (unknown status, negative numbers, `range=1y`) are ignored, never an error. If nothing matches you get "No traces match these filters" with a Clear link.
 
+### Sessions (`/sessions`, `/sessions/[id]`)
+
+Runs that share a `sessionId` (TS `sessionId`, Python `session_id`, OTel `session.id`) are one conversation. The list shows each session's first message, user, turns, failed turns, tokens, cost and last activity (24h / 7d / 30d). Opening one shows the chat turn by turn: what the user said, what the agent answered, and a link to each run. A turn is flagged **pushback** when the user says the last answer was wrong ("no, that's not what I asked", "still doesn't work") and **asked again** when they repeat nearly the same question. Failed turns link straight to "Why did this fail?". "As trace list" opens the same runs in Traces (`?session=`), and a run that belongs to a session links back to it from its header.
+
 ### Issues (`/issues`, `/issues/[id]`)
 
 Every run is checked about 30 s after its last span arrives, and runs that go wrong the same way are grouped into one issue (like Sentry groups errors). Detectors:
@@ -166,4 +170,4 @@ Shortcuts on the list and trace pages are ignored while you're typing in a text 
 
 ## Planned
 
-- Agent Issues (loop / stuck / swallowed tool error detectors), sessions view, online scoring: see ROADMAP "Later".
+- Online scoring: see ROADMAP "Later".

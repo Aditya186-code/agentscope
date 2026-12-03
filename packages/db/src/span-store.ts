@@ -36,9 +36,31 @@ export interface TraceFilters {
   model?: string;
   tag?: string;
   userId?: string;
+  /** Exact session id (multi-turn conversations). */
+  sessionId?: string;
   since?: Date;
   minCostUsd?: number;
   minDurationMs?: number;
+}
+
+/** One conversation: every trace that shares a session id. */
+export interface SessionSummary {
+  sessionId: string;
+  traces: number;
+  errors: number;
+  firstAt: Date | null;
+  lastAt: Date | null;
+  costUsd: number;
+  tokens: number;
+  userId: string | null;
+  /** Input of the first trace (what the user asked first). */
+  firstInput: unknown;
+}
+
+export interface ListSessionsOptions {
+  /** Sessions with a trace started since then (default: 7 days ago). */
+  since?: Date;
+  limit?: number;
 }
 
 export interface TraceFacets {
@@ -90,6 +112,8 @@ export interface SpanStore {
   getTrace(projectId: string, traceId: string): Promise<SpanRow[]>;
   listTraces(projectId: string, opts?: ListTracesOptions): Promise<TraceListPage>;
   getTraceFacets(projectId: string): Promise<TraceFacets>;
+  /** Most recently active sessions first. */
+  listSessions(projectId: string, opts?: ListSessionsOptions): Promise<SessionSummary[]>;
   getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]>;
   getSpan(projectId: string, traceId: string, spanId: string): Promise<SpanRow | null>;
   getOverview(projectId: string, opts: OverviewOptions): Promise<Overview>;
@@ -186,6 +210,7 @@ export class PostgresSpanStore implements SpanStore {
     }
     if (f.name) where.push(sql`r.name = ${f.name}`);
     if (f.userId) where.push(sql`r.user_id = ${f.userId}`);
+    if (f.sessionId) where.push(sql`r.session_id = ${f.sessionId}`);
     if (f.tag) where.push(sql`${f.tag} = any(r.tags)`);
     if (f.since) where.push(sql`r.start_time >= ${f.since.toISOString()}::timestamptz`);
     if (f.minDurationMs != null)
@@ -259,6 +284,52 @@ export class PostgresSpanStore implements SpanStore {
         ? `${new Date(last.start_time).toISOString()}|${last.root_span_id}`
         : null;
     return { traces, nextCursor };
+  }
+
+  async listSessions(projectId: string, opts: ListSessionsOptions = {}): Promise<SessionSummary[]> {
+    const since = opts.since ?? new Date(Date.now() - 7 * 86_400_000);
+    const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
+    const rows = await this.db.execute<{
+      session_id: string;
+      traces: number;
+      errors: number;
+      first_at: string | null;
+      last_at: string | null;
+      cost_usd: string | null;
+      tokens: string | null;
+      user_id: string | null;
+      first_input: unknown;
+    }>(sql`
+      select r.session_id, count(*)::int as traces,
+             count(*) filter (where a.has_error or r.status = 'error')::int as errors,
+             min(r.start_time) as first_at, max(coalesce(r.end_time, r.start_time)) as last_at,
+             sum(a.cost_usd) as cost_usd, sum(a.tokens) as tokens, max(r.user_id) as user_id,
+             (array_agg(r.input order by r.start_time asc))[1] as first_input
+      from spans r
+      cross join lateral (
+        select sum(s.cost_usd) as cost_usd,
+               sum(coalesce(s.prompt_tokens,0) + coalesce(s.completion_tokens,0)
+                 + coalesce(s.cache_read_tokens,0) + coalesce(s.cache_write_tokens,0)) as tokens,
+               bool_or(s.status = 'error') as has_error
+        from spans s where s.project_id = r.project_id and s.trace_id = r.trace_id
+      ) a
+      where r.project_id = ${projectId} and r.parent_id is null and r.session_id is not null
+        and r.start_time >= ${since.toISOString()}::timestamptz
+      group by r.session_id
+      order by last_at desc
+      limit ${limit}
+    `);
+    return [...rows].map((r) => ({
+      sessionId: r.session_id,
+      traces: r.traces,
+      errors: r.errors,
+      firstAt: r.first_at ? new Date(r.first_at) : null,
+      lastAt: r.last_at ? new Date(r.last_at) : null,
+      costUsd: Number(r.cost_usd ?? 0),
+      tokens: Number(r.tokens ?? 0),
+      userId: r.user_id,
+      firstInput: r.first_input,
+    }));
   }
 
   /** Values for the filter dropdowns, from the last 30 days. */

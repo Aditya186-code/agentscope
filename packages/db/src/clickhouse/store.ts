@@ -5,9 +5,11 @@ import type { SpanInsert, SpanRow } from "../schema.ts";
 import {
   decodeCursor,
   fillBuckets,
+  type ListSessionsOptions,
   type ListTracesOptions,
   type Overview,
   type OverviewOptions,
+  type SessionSummary,
   type SpanStore,
   type SpanSummary,
   type TraceFacets,
@@ -222,6 +224,57 @@ export class ClickHouseSpanStore implements SpanStore {
    *    just the aggregates they need.
    * 2. Load the full summary for those ≤ 50 traces.
    */
+  async listSessions(projectId: string, opts: ListSessionsOptions = {}): Promise<SessionSummary[]> {
+    const since = opts.since ?? new Date(Date.now() - 7 * 86_400_000);
+    const limit = Math.min(Math.max(opts.limit ?? 100, 1), 500);
+    // Per trace first (rows of a trace may be unmerged), then per session.
+    const rows = await this.ch
+      .query({
+        query: `SELECT session_id, count() AS traces, sum(err) AS errors,
+                  min(st) AS first_at, max(greatest(ifNull(et, st), st)) AS last_at,
+                  sum(cost) AS cost_usd, sum(tok) AS tokens, any(uid) AS user_id,
+                  argMin(inp, st) AS first_input
+                FROM (
+                  SELECT trace_id, anyLast(session_id) AS session_id, min(start_time) AS st,
+                    max(end_time) AS et, max(has_error) AS err, sum(cost_usd) AS cost,
+                    sum(total_tokens) AS tok, anyLast(user_id) AS uid, anyLast(input_preview) AS inp
+                  FROM traces
+                  WHERE project_id = {projectId:String} AND trace_id IN (
+                    SELECT trace_id FROM traces WHERE project_id = {projectId:String}
+                      AND session_id IS NOT NULL AND start_time >= {since:DateTime64(3)})
+                  GROUP BY trace_id
+                )
+                WHERE session_id IS NOT NULL AND st IS NOT NULL
+                GROUP BY session_id ORDER BY last_at DESC LIMIT {limit:UInt32}`,
+        query_params: { projectId, since: toCh(since), limit },
+        format: "JSONEachRow",
+      })
+      .then((r) =>
+        r.json<{
+          session_id: string;
+          traces: string | number;
+          errors: string | number;
+          first_at: string | null;
+          last_at: string | null;
+          cost_usd: number;
+          tokens: string | number;
+          user_id: string | null;
+          first_input: string | null;
+        }>(),
+      );
+    return rows.map((r) => ({
+      sessionId: r.session_id,
+      traces: Number(r.traces),
+      errors: Number(r.errors),
+      firstAt: fromCh(r.first_at),
+      lastAt: fromCh(r.last_at),
+      costUsd: Number(r.cost_usd ?? 0),
+      tokens: Number(r.tokens ?? 0),
+      userId: r.user_id,
+      firstInput: r.first_input,
+    }));
+  }
+
   async listTraces(projectId: string, opts: ListTracesOptions = {}): Promise<TraceListPage> {
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
     const cursor = decodeCursor(opts.cursor);
@@ -245,6 +298,7 @@ export class ClickHouseSpanStore implements SpanStore {
       );
     if (f.name) add(where, "name = {name:String}", "name", f.name);
     if (f.userId) add(where, "user_id = {userId:String}", "userId", f.userId);
+    if (f.sessionId) add(where, "session_id = {sessionId:String}", "sessionId", f.sessionId);
     if (f.tag) add(where, "has(tags, {tag:String})", "tag", f.tag);
     if (f.since) add(where, "start_time >= {since:DateTime64(3)}", "since", toCh(f.since));
     if (cursor) {
