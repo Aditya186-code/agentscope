@@ -92,3 +92,4 @@ Verified against code as of Week 4. One bullet per decision; add new ones at the
 - Detectors are deterministic (no LLM): cheap enough to run on every trace. Fingerprint = `kind|agent|key`; error messages normalized (ids/numbers stripped) so one bug = one issue.
 - Scan scheduling: Redis sorted set, score = last write + 30 s (re-adding pushes it back = debounce). Claim with ZREM (safe across replicas). Unfinished runs re-queued at start + 10 min for the stuck check.
 - `issue_traces` PK (issue, trace) makes rescans idempotent; count = distinct traces. Resolved + seen again → reopened, event "regressed". `new_issue` alert rules fire on new/regressed.
+- "Why did this fail?" runs in the worker (provider key never decrypted in web), forced tool call for structured output, result keyed by `requestId` so a stale job can't overwrite a newer answer. Pending > 3 min shows as timed out. Fix is replayable only if it targets a real llm span.

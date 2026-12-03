@@ -22,15 +22,39 @@ function fakeAnthropic() {
       const sawResult =
         Array.isArray(last?.content) &&
         last.content.some((b: { type: string }) => b.type === "tool_result");
-      const block = sawResult
+      // "Why did this fail?": answer with the forced report_cause tool, blaming the first llm span.
+      const llmSpan =
+        r.tool_choice?.name === "report_cause"
+          ? /\[span (\S+)\] llm/.exec(String(last?.content))?.[1]
+          : undefined;
+      const block = llmSpan
         ? {
-            start: { type: "text", text: "" },
-            delta: { type: "text_delta", text: "Replayed: it shipped yesterday." },
+            start: { type: "tool_use", id: "toolu_why", name: "report_cause", input: {} },
+            delta: {
+              type: "input_json_delta",
+              partial_json: JSON.stringify({
+                summary: "The agent looked up an order that doesn't exist.",
+                culprit_span_id: llmSpan,
+                cause: "The prompt doesn't tell it to ask for the order number first.",
+                confidence: "high",
+                fix: {
+                  kind: "system_prompt",
+                  description: "Ask for the order number before looking it up.",
+                  replay_span_id: llmSpan,
+                  new_system_prompt: "Be brief. Ask for the order number first.",
+                },
+              }),
+            },
           }
-        : {
-            start: { type: "tool_use", id: "toolu_fake1", name: "lookup_order", input: {} },
-            delta: { type: "input_json_delta", partial_json: '{"orderId":"9999"}' },
-          };
+        : sawResult
+          ? {
+              start: { type: "text", text: "" },
+              delta: { type: "text_delta", text: "Replayed: it shipped yesterday." },
+            }
+          : {
+              start: { type: "tool_use", id: "toolu_fake1", name: "lookup_order", input: {} },
+              delta: { type: "input_json_delta", partial_json: '{"orderId":"9999"}' },
+            };
       const events: [string, unknown][] = [
         [
           "message_start",
@@ -201,6 +225,44 @@ test("replay from an LLM step with an edited prompt, then compare", async ({ pag
     // The replay trace links back to the comparison.
     await page.getByRole("link", { name: "Replay trace" }).click();
     await expect(page.getByRole("link", { name: /Compare with original/ })).toBeVisible();
+  } finally {
+    server.close();
+  }
+});
+
+test("why did this fail: Claude points at the step, replay opens with the fix", async ({
+  page,
+}) => {
+  const { server, systems } = fakeAnthropic();
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as AddressInfo).port;
+  try {
+    await signUp(page);
+    const key = await createKey(page);
+    await page.fill("#provider-key", "sk-ant-e2e-fake-key");
+    await page.fill("#provider-base-url", `http://localhost:${port}`);
+    await page.getByRole("button", { name: "Save key" }).click();
+    await expect(page.getByText(/•+\s*-key/)).toBeVisible();
+
+    await sendAgentTrace(key);
+    await waitForTrace(page, "e2e-replayable");
+    await page.locator("tbody tr[data-row]", { hasText: "e2e-replayable" }).click();
+    await page.waitForURL(/\/traces\/e2e-replay-/);
+
+    await page.keyboard.press("w");
+    await expect(page.getByText("The agent looked up an order that doesn't exist.")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByText("high confidence")).toBeVisible();
+    await page.getByRole("button", { name: "Replay with this fix" }).click();
+    const dialog = page.getByRole("dialog", { name: "Replay from this step" });
+    await expect(dialog.locator("#replay-system")).toHaveValue(
+      "Be brief. Ask for the order number first.",
+    );
+    await dialog.getByRole("button", { name: "Replay with changes" }).click();
+    await page.waitForURL(/\/compare\?/);
+    await expect(page.getByText("Completed")).toBeVisible({ timeout: 20_000 });
+    expect(systems).toContain("Be brief. Ask for the order number first.");
   } finally {
     server.close();
   }

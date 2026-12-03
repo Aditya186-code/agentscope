@@ -77,12 +77,20 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
         </div>
 
         {latest && (
-          <Link
-            href={traceHref(latest.traceId, latest.spanId)}
-            className="self-start h-9 px-4 grid place-items-center rounded-md bg-accent text-white font-medium hover:opacity-90"
-          >
-            Open the latest run at the failing step →
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href={traceHref(latest.traceId, latest.spanId)}
+              className="h-9 px-4 grid place-items-center rounded-md bg-accent text-white font-medium hover:opacity-90"
+            >
+              Open the latest run at the failing step →
+            </Link>
+            <Link
+              href={`${traceHref(latest.traceId, latest.spanId)}&why=1`}
+              className="h-9 px-4 grid place-items-center rounded-md border border-line bg-surface hover:bg-raised font-medium"
+            >
+              Why did this fail?
+            </Link>
+          </div>
         )}
 
         <section className="flex flex-col gap-2">

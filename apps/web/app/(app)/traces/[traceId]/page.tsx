@@ -11,9 +11,9 @@ export default async function TracePage({
   searchParams,
 }: {
   params: Promise<{ traceId: string }>;
-  searchParams: Promise<{ span?: string }>;
+  searchParams: Promise<{ span?: string; why?: string }>;
 }) {
-  const [{ traceId }, { span }] = await Promise.all([params, searchParams]);
+  const [{ traceId }, { span, why }] = await Promise.all([params, searchParams]);
   const { project } = await requireContext();
   const [rows, issues] = await Promise.all([
     store.getTraceSpans(project.projectId, traceId),
@@ -49,6 +49,7 @@ export default async function TracePage({
       spans={spans}
       initialSpanId={span ?? null}
       replayOf={replayOf}
+      initialWhy={why === "1"}
       issues={issues.map((i) => ({ id: i.id, title: i.title, label: ISSUE_KINDS[i.kind].label }))}
     />
   );

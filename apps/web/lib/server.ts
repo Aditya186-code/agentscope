@@ -1,6 +1,6 @@
 import "server-only";
 import { createDb, createSpanStore } from "@agentscope/db";
-import { createReplayQueue } from "@agentscope/queue";
+import { createExplainQueue, createReplayQueue } from "@agentscope/queue";
 import { Redis } from "ioredis";
 
 // Only the connection pool is kept on globalThis (so dev hot reloads don't open new pools).
@@ -9,6 +9,7 @@ const g = globalThis as unknown as {
   __asDb?: ReturnType<typeof createDb>;
   __asRedis?: Redis;
   __asReplayQueue?: ReturnType<typeof createReplayQueue>;
+  __asExplainQueue?: ReturnType<typeof createExplainQueue>;
 };
 
 function connect() {
@@ -35,4 +36,12 @@ export function replayQueue() {
   if (!url) throw new Error("REDIS_URL is not set (repo-root .env)");
   g.__asReplayQueue ??= createReplayQueue(url);
   return g.__asReplayQueue;
+}
+
+/** Producer for "why did this fail?" jobs. */
+export function explainQueue() {
+  const url = process.env.REDIS_URL;
+  if (!url) throw new Error("REDIS_URL is not set (repo-root .env)");
+  g.__asExplainQueue ??= createExplainQueue(url);
+  return g.__asExplainQueue;
 }

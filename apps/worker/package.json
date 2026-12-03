@@ -12,6 +12,7 @@
   "dependencies": {
     "@agentscope/db": "workspace:*",
     "@agentscope/evals": "workspace:*",
+    "@agentscope/pricing": "workspace:*",
     "@agentscope/queue": "workspace:*",
     "@agentscope/replay": "workspace:*",
     "@agentscope/schema": "workspace:*",

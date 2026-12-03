@@ -13,13 +13,16 @@ import {
   recordAlert,
   recordDetection,
   saveExperiment,
+  saveExplanation,
   spanStoreKind,
   touchAlertRule,
 } from "@agentscope/db";
 import { summarize } from "@agentscope/evals";
 import {
   EXPERIMENT_QUEUE,
+  EXPLAIN_QUEUE,
   type ExperimentJob,
+  type ExplainJob,
   INGEST_QUEUE,
   type IngestJob,
   REPLAY_QUEUE,
@@ -31,6 +34,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { UnrecoverableError, Worker } from "bullmq";
 import { eq } from "drizzle-orm";
 import { checkAlerts, checkScoreDrop } from "./alerts.ts";
+import { type ExplainResponse, runExplainJob } from "./explain.ts";
 import { issueAlertText, SCAN_DELAY_MS, scanDueTraces, traceIdsOf } from "./issues.ts";
 import { createBatcher } from "./process.ts";
 import { runReplayJob } from "./replay.ts";
@@ -106,6 +110,29 @@ replayWorker.on("completed", (job, r) =>
   console.log(`replay ${job.data.replayTraceId}: ${r.status}${r.reason ? ` (${r.reason})` : ""}`),
 );
 replayWorker.on("failed", (job, err) => console.warn(`replay ${job?.id} crashed: ${err.message}`));
+
+// "Why did this fail?": one Claude call per request with the project's key (decrypted here only).
+const explainWorker = new Worker<ExplainJob>(
+  EXPLAIN_QUEUE,
+  async (job) => {
+    await runExplainJob(job.data, {
+      load: (projectId, traceId) => store.getTrace(projectId, traceId),
+      modelFor: async (projectId) => {
+        const key = await getProviderKey(db, projectId, "anthropic");
+        if (!key) return null;
+        const client = new Anthropic({
+          apiKey: key.apiKey,
+          baseURL: key.baseUrl ?? undefined,
+          maxRetries: 2,
+        });
+        return async (req) =>
+          (await client.messages.stream(req as never).finalMessage()) as unknown as ExplainResponse;
+      },
+      save: (o) => saveExplanation(db, job.data.projectId, job.data.traceId, job.data.requestId, o),
+    });
+  },
+  { connection: workerConnection(REDIS_URL), concurrency: 4 },
+);
 
 // Uploaded experiments: compute the summary once here, so list pages read one row.
 const experimentWorker = new Worker<ExperimentJob>(
@@ -312,7 +339,12 @@ const health = healthPort
 
 const shutdown = async () => {
   health?.close();
-  await Promise.all([worker.close(), replayWorker.close(), experimentWorker.close()]);
+  await Promise.all([
+    worker.close(),
+    replayWorker.close(),
+    experimentWorker.close(),
+    explainWorker.close(),
+  ]);
   lockConn.disconnect();
   scanConn.disconnect();
   await batcher.flush();
