@@ -42,3 +42,28 @@ export const PRICES: Record<string, ModelPrice> = {
   },
   "claude-haiku-4-5": p(1, 5),
 };
+
+/** OpenAI caches automatically: cache reads are discounted, there is no cache-write surcharge. */
+const oa = (input: number, output: number, cacheRead: number): ModelPrice => ({
+  input,
+  output,
+  cacheRead,
+  cacheWrite: input,
+});
+
+/**
+ * OpenAI standard-tier prices for long-stable models (USD per 1M, published 2025-08).
+ * Newer models or negotiated rates: add a custom price per project (Settings → Model prices).
+ */
+export const OPENAI_PRICES: Record<string, ModelPrice> = {
+  "gpt-5": oa(1.25, 10, 0.125),
+  "gpt-5-mini": oa(0.25, 2, 0.025),
+  "gpt-5-nano": oa(0.05, 0.4, 0.005),
+  "gpt-4.1": oa(2, 8, 0.5),
+  "gpt-4.1-mini": oa(0.4, 1.6, 0.1),
+  "gpt-4.1-nano": oa(0.1, 0.4, 0.025),
+  "gpt-4o": oa(2.5, 10, 1.25),
+  "gpt-4o-mini": oa(0.15, 0.6, 0.075),
+  o3: oa(2, 8, 0.5),
+  "o4-mini": oa(1.1, 4.4, 0.275),
+};

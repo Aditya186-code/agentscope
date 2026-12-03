@@ -271,6 +271,24 @@ export const traceExplanations = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.traceId] })],
 );
 
+/** Per-project model prices (USD per 1M tokens): any model, or overrides of the built-in table. */
+export const modelPrices = pgTable(
+  "model_prices",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** Lowercase model id as the SDK reports it (e.g. "gemini-3.1-pro"). */
+    model: text("model").notNull(),
+    input: numeric("input", { precision: 12, scale: 6 }).notNull(),
+    output: numeric("output", { precision: 12, scale: 6 }).notNull(),
+    cacheRead: numeric("cache_read", { precision: 12, scale: 6 }).notNull(),
+    cacheWrite: numeric("cache_write", { precision: 12, scale: 6 }).notNull(),
+    updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.model] })],
+);
+
 /**
  * One row per span. start and end events are merged into the same row (upsert),
  * so most columns are nullable: an end event can arrive before its start event.

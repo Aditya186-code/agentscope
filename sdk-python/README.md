@@ -94,6 +94,16 @@ Calls with `stream=True` and `messages.stream()` are not traced. The client is p
 cd sdk-python && python3 -m unittest discover -s tests -v
 ```
 
+## OpenAI
+
+```python
+from openai import OpenAI
+from agentscope import wrap_openai
+client = wrap_openai(OpenAI(), scope)   # AsyncOpenAI works too
+```
+
+`chat.completions.create` and `responses.create` become `llm` spans; cached prompt tokens are recorded as cache reads.
+
 ## MCP
 
 ```python

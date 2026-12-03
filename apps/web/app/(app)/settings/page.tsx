@@ -1,18 +1,21 @@
 import {
   ALERT_METRICS,
+  customPrices,
   formatAlertValue,
   isEventMetric,
   listAlertEvents,
   listAlertRules,
   listApiKeys,
   listProviderKeys,
+  unpricedModels,
 } from "@agentscope/db";
 import type { Metadata } from "next";
 import { fmtAgo } from "@/lib/format";
-import { db } from "@/lib/server";
+import { db, store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { AlertsPanel } from "./alerts-panel";
 import { KeysPanel } from "./keys-panel";
+import { ModelPricesPanel } from "./model-prices-panel";
 import { ProviderKeyPanel } from "./provider-key-panel";
 
 export const metadata: Metadata = { title: "Settings · AgentScope" };
@@ -20,11 +23,13 @@ export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {
   const { project } = await requireContext();
-  const [keys, providerKeys, rules, events] = await Promise.all([
+  const [keys, providerKeys, rules, events, prices, facets] = await Promise.all([
     listApiKeys(db, project.projectId),
     listProviderKeys(db, project.projectId),
     listAlertRules(db, project.projectId),
     listAlertEvents(db, project.projectId, 8),
+    customPrices(db, project.projectId),
+    store.getTraceFacets(project.projectId),
   ]);
   const anthropic = providerKeys.find((k) => k.provider === "anthropic");
   const endpoint = process.env.AGENTSCOPE_PUBLIC_INGEST_URL ?? "http://localhost:4000";
@@ -80,6 +85,21 @@ export default async function SettingsPage() {
                   }
                 : null
             }
+          />
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-[14px] font-semibold">Model prices</h2>
+            <p className="text-muted max-w-[65ch]">
+              Costs use built-in prices for Claude and common OpenAI models. Add a price (USD per 1M
+              tokens) for any other model, or to override ours with your contract rate. It applies
+              to spans received from about a minute after saving.
+            </p>
+          </div>
+          <ModelPricesPanel
+            prices={Object.entries(prices).map(([model, p]) => ({ model, ...p }))}
+            unpriced={unpricedModels(facets.models, prices)}
           />
         </section>
 

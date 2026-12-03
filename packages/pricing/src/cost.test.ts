@@ -51,3 +51,26 @@ describe("calculateCost", () => {
     expect(calculateCost("claude-opus-5-5", {})).toBe(0);
   });
 });
+
+describe("other providers and custom prices", () => {
+  it("prices OpenAI models, incl. dated snapshots and router prefixes", () => {
+    expect(calculateCost("gpt-5-2025-08-07", { promptTokens: 1_000_000 })).toBeCloseTo(1.25);
+    expect(calculateCost("openai/gpt-4o-mini", { completionTokens: 1_000_000 })).toBeCloseTo(0.6);
+    expect(calculateCost("gpt-4.1", { cacheReadTokens: 1_000_000 })).toBeCloseTo(0.5);
+    expect(calculateCost("gemini-9-ultra", { promptTokens: 1000 })).toBeNull();
+  });
+  it("custom prices win and cover unknown models", () => {
+    const custom = {
+      "gemini-9-ultra": { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2 },
+      "claude-opus-5-5": { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
+    };
+    expect(
+      calculateCost(
+        "gemini-9-ultra",
+        { promptTokens: 1_000_000, completionTokens: 1_000_000 },
+        custom,
+      ),
+    ).toBeCloseTo(14);
+    expect(calculateCost("claude-opus-5-5", { promptTokens: 1_000_000 }, custom)).toBeCloseTo(1);
+  });
+});

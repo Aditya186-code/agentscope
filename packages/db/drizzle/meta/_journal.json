@@ -50,6 +50,13 @@
       "when": 1796259299981,
       "tag": "0006_trace_explanations",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796259632318,
+      "tag": "0007_model_prices",
+      "breakpoints": true
     }
   ]
 }

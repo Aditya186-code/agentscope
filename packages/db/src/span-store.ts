@@ -1,3 +1,4 @@
+import type { ModelPrice } from "@agentscope/pricing";
 import type { IngestEvent } from "@agentscope/schema";
 import { and, asc, eq, getTableColumns, type SQL, sql } from "drizzle-orm";
 import type { Db } from "./client.ts";
@@ -78,9 +79,14 @@ export interface Overview {
   totals: OverviewPoint;
 }
 
+export interface WriteOptions {
+  /** The project's custom model prices (lowercase model id → USD per 1M tokens). */
+  prices?: Record<string, ModelPrice>;
+}
+
 /** All span reads/writes go through this (Postgres or ClickHouse). */
 export interface SpanStore {
-  writeEvents(projectId: string, events: IngestEvent[]): Promise<number>;
+  writeEvents(projectId: string, events: IngestEvent[], opts?: WriteOptions): Promise<number>;
   getTrace(projectId: string, traceId: string): Promise<SpanRow[]>;
   listTraces(projectId: string, opts?: ListTracesOptions): Promise<TraceListPage>;
   getTraceFacets(projectId: string): Promise<TraceFacets>;
@@ -142,8 +148,12 @@ export class PostgresSpanStore implements SpanStore {
    * INSERT ... ON CONFLICT in chunks of 1,000 rows (Postgres allows 65,535 bound
    * parameters per statement; a span row has ~22). Returns rows written.
    */
-  async writeEvents(projectId: string, events: IngestEvent[]): Promise<number> {
-    const rows = mergeEvents(projectId, events);
+  async writeEvents(
+    projectId: string,
+    events: IngestEvent[],
+    opts?: WriteOptions,
+  ): Promise<number> {
+    const rows = mergeEvents(projectId, events, opts?.prices);
     for (let i = 0; i < rows.length; i += WRITE_CHUNK) {
       await this.db
         .insert(spans)

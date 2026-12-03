@@ -15,6 +15,7 @@ import {
   deleteDataset,
   deleteDatasetItem,
   deleteExperiment,
+  deleteModelPrice,
   deleteProviderKey,
   deliverAlert,
   getAlertRule,
@@ -29,6 +30,7 @@ import {
   revokeApiKey,
   setAlertRuleEnabled,
   setIssueStatus,
+  setModelPrice,
   setProviderKey,
   updateDatasetItem,
 } from "@agentscope/db";
@@ -425,4 +427,27 @@ export async function explainTraceAction(traceId: string, again = false): Promis
     return { status: "error", error: "Couldn't queue it (is Redis running?)." };
   }
   return { status: "pending" };
+}
+
+export async function setModelPriceAction(input: {
+  model: string;
+  input: number;
+  output: number;
+  cacheRead?: number;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ctx = await context();
+  try {
+    await setModelPrice(db, ctx.project.projectId, input);
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Couldn't save the price." };
+  }
+  revalidatePath("/settings");
+  return { ok: true };
+}
+
+export async function deleteModelPriceAction(model: string): Promise<{ ok: boolean }> {
+  const ctx = await context();
+  const ok = await deleteModelPrice(db, ctx.project.projectId, model);
+  revalidatePath("/settings");
+  return { ok };
 }

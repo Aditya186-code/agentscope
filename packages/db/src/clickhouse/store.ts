@@ -13,6 +13,7 @@ import {
   type TraceFacets,
   type TraceListPage,
   type TraceSummary,
+  type WriteOptions,
 } from "../span-store.ts";
 
 /** Plain-text start of a span input, for the trace list and search. */
@@ -155,8 +156,12 @@ const TRACE_ROLLUP = `
 export class ClickHouseSpanStore implements SpanStore {
   constructor(private readonly ch: ClickHouseClient) {}
 
-  async writeEvents(projectId: string, events: IngestEvent[]): Promise<number> {
-    const rows = mergeEvents(projectId, events);
+  async writeEvents(
+    projectId: string,
+    events: IngestEvent[],
+    opts?: WriteOptions,
+  ): Promise<number> {
+    const rows = mergeEvents(projectId, events, opts?.prices);
     if (rows.length === 0) return 0;
     const now = toCh(new Date());
     await this.ch.insert({

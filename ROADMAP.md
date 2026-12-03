@@ -86,6 +86,7 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 
 - [x] Agent Issues: loop / swallowed tool error / runaway / truncated / unknown tool / stuck / expensive / error detectors, grouped like Sentry issues; resolve → regressed; new-issue alerts
 - [x] "Why did this fail?": Claude (project key) names the culprit step + fix; "Replay with this fix" opens the replay pre-filled
+- [x] Multi-provider: `wrapOpenAI` / `wrap_openai`, OpenAI prices, per-project custom model prices (Settings) with "unpriced models" hint
 
 ## Later (month 3+)
 

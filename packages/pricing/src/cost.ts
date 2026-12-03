@@ -1,4 +1,4 @@
-import { type ModelPrice, PRICES } from "./prices.ts";
+import { type ModelPrice, OPENAI_PRICES, PRICES } from "./prices.ts";
 
 export interface TokenUsage {
   /** Uncached input tokens (Anthropic's `usage.input_tokens`). */
@@ -17,20 +17,31 @@ export function normalizeModel(model: string): string {
   return model
     .trim()
     .toLowerCase()
+    .replace(/^(?:anthropic|openai)\//, "")
     .replace(/^(?:[a-z]{2,6}\.)?anthropic\./, "")
+    .replace(/-\d{4}-\d{2}-\d{2}$/, "")
     .replace(/@\d{8}$/, "")
     .replace(/-\d{8}$/, "")
     .replace(/-(?:v\d+(?::\d+)?)$/, "");
 }
 
-export function getPrice(model: string): ModelPrice | undefined {
-  return PRICES[normalizeModel(model)];
+/** Custom prices (per project) win over the built-in table; matched exactly, then normalized. */
+export function getPrice(
+  model: string,
+  custom?: Record<string, ModelPrice>,
+): ModelPrice | undefined {
+  const id = normalizeModel(model);
+  return custom?.[model.trim().toLowerCase()] ?? custom?.[id] ?? PRICES[id] ?? OPENAI_PRICES[id];
 }
 
 /** Cost in USD, or null when the model is unknown (we never guess a price). */
-export function calculateCost(model: string | null | undefined, usage: TokenUsage): number | null {
+export function calculateCost(
+  model: string | null | undefined,
+  usage: TokenUsage,
+  custom?: Record<string, ModelPrice>,
+): number | null {
   if (!model) return null;
-  const price = getPrice(model);
+  const price = getPrice(model, custom);
   if (!price) return null;
 
   const prompt = usage.promptTokens ?? 0;
