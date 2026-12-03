@@ -18,6 +18,8 @@ export interface UrlFilters {
   model?: string;
   tag?: string;
   user?: string;
+  /** Exact session id (set from the Sessions page). */
+  session?: string;
   range?: RangeKey;
   /** USD, e.g. "0.05" */
   cost?: string;
@@ -32,6 +34,7 @@ export const FILTER_KEYS = [
   "model",
   "tag",
   "user",
+  "session",
   "range",
   "cost",
   "dur",
@@ -67,6 +70,8 @@ export function parseFilters(
   }
   const user = str(params.user);
   if (user) url.user = db.userId = user;
+  const session = str(params.session);
+  if (session) url.session = db.sessionId = session;
   const range = str(params.range);
   if (range && range in RANGES) {
     url.range = range as RangeKey;

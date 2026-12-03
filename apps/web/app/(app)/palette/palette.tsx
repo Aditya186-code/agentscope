@@ -47,6 +47,13 @@ export function Palette({
         run: go("/issues"),
       },
       {
+        id: "go-sessions",
+        group: "Go to",
+        title: "Sessions",
+        keywords: "conversations chats users multi-turn",
+        run: go("/sessions"),
+      },
+      {
         id: "go-overview",
         group: "Go to",
         title: "Overview",

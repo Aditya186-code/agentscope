@@ -222,6 +222,16 @@ export function TraceView({
         <Stat k="tokens" v={fmtTokens(totals.tokens)} />
         <Stat k="cost" v={fmtCost(totals.cost)} />
         {root?.userId && <Stat k="user" v={root.userId} />}
+        {root?.sessionId && (
+          <Link
+            href={`/sessions/${encodeURIComponent(root.sessionId)}`}
+            className="text-[12px] text-muted hover:text-accent"
+            title="Open the whole conversation"
+          >
+            <span className="text-faint">session</span>{" "}
+            <span className="font-mono">{root.sessionId.slice(0, 16)}</span>
+          </Link>
+        )}
         <button
           type="button"
           onClick={() => setWhy((v) => !v)}
