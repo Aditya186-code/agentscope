@@ -84,6 +84,12 @@ function traceEvents(i: number): IngestEvent[] {
         traceId: t,
         endTime: iso(k * 100 + 90 + (i % 7) * 50),
         status: fail && k === PER_TRACE - 1 ? "error" : "ok",
+        // Realistic-ish payloads so full-text search scans real bytes.
+        output: llm
+          ? {
+              text: `Your order ${i} ships soon. Step ${k} of the plan; anything else I can help with?`,
+            }
+          : { result: { tracking: `1Z${i}X${k}`, carrier: "UPS", status: "in transit" } },
         model: llm ? model : undefined,
         usage: llm
           ? {
@@ -147,6 +153,12 @@ try {
     ),
     await time("traces list: search 'order 4242'", () =>
       store.listTraces(projectId, { limit: 50, filters: { q: "order 4242" } }),
+    ),
+    await time("traces list: search output '1z4242x3'", () =>
+      store.listTraces(projectId, { limit: 50, filters: { q: "1z4242x3" } }),
+    ),
+    await time("traces list: search miss + 24h", () =>
+      store.listTraces(projectId, { limit: 50, filters: { q: "no such text", since: day } }),
     ),
     await time("filter dropdown values (facets)", () => store.getTraceFacets(projectId)),
     await time("overview 24h", () =>

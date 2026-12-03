@@ -30,7 +30,7 @@ Verified against code as of Week 4. One bullet per decision; add new ones at the
 - CH `traces`: one small row per trace via `traces_mv`, used by list/filters/facets/overview. Its tokens/cost are SUMS → a batch delivered twice double-counts there (trace detail reads `spans`, exact). Reads GROUP BY trace_id (parts may be unmerged).
 - CH aliases are prefixed `a_` (`a_start`, `a_root`, `a_cost`…): ClickHouse lets a SELECT alias shadow a same-named column in WHERE/HAVING. Same reason `spans()` doesn't select `trace_id`.
 - `listTraces` on CH is two-phase: (1) find ≤ limit+1 trace ids — root-field filters as WHERE on root rows, whole-trace filters (status/model/cost/duration) add only the aggregates they need in HAVING; (2) load full rollups for those ids. Single-query version was 235 ms @ 1M spans; now ~55 ms.
-- Cursor pagination `(start_time, root id)` desc, never OFFSET. CH search: root name + first 500 chars of root input (`input_preview`); PG search uses ILIKE with `%`/`_` escaped.
+- Cursor pagination `(start_time, root id)` desc, never OFFSET. Search (`parseSearch`): root name + every span's input/output/error (`input:`/`output:` prefixes); CH via `positionCaseInsensitiveUTF8` on `spans` (pruned by `created_at` when a range is set; 20–40 ms p50 on 1M spans, no skip index needed), PG via ILIKE with `%`/`_` escaped.
 - CH DDL is a list of idempotent statements (`CLICKHOUSE_MIGRATIONS`) run by `pnpm db:migrate`; schema changes = append an ALTER, don't edit the CREATE.
 - Migrations live in `db/src/migrate.ts` (not a folder import) because Next tried to bundle the migrations folder.
 - Integration tests use the `agentscope_test` DB in PG and CH, created by Vitest global setup; each test uses a fresh project, no truncation.

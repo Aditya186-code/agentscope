@@ -105,7 +105,7 @@ export const TOOLS: Tool[] = [
   {
     name: "list_traces",
     description:
-      "Search recent runs (traces), newest first. Filters: q (text in name/input), status ok|error, name (agent), model, tag, user, session, range 15m|1h|24h|7d|30d, cost (min USD), dur (min seconds).",
+      "Search recent runs (traces), newest first. Filters: q (text in the run name or any step's input/output/error; prefix input: or output: to narrow), status ok|error, name (agent), model, tag, user, session, range 15m|1h|24h|7d|30d, cost (min USD), dur (min seconds).",
     inputSchema: {
       type: "object",
       properties: {

@@ -6,6 +6,7 @@ import { createClickHouse } from "./clickhouse/client.ts";
 import { ClickHouseSpanStore, purgeDeletedProjects } from "./clickhouse/store.ts";
 import { createDb } from "./client.ts";
 import { organizations, projects } from "./schema.ts";
+import { parseSearch } from "./span-store.ts";
 
 const { db, client } = createDb(TEST_DATABASE_URL, { max: 2 });
 const { stores, close } = makeStores(db);
@@ -394,5 +395,90 @@ describe("purgeDeletedProjects (clickhouse)", () => {
     expect(await chStore.getTraceSpans(gone, "g1")).toHaveLength(0);
     expect(await chStore.getTraceSpans(projectId, "kept1")).toHaveLength(1);
     await ch.close();
+  });
+});
+
+describe.each(stores)("%s full-text search", (_kind, store) => {
+  it("q matches any span's input, output or error, case-insensitively", async () => {
+    const [org] = await db
+      .insert(organizations)
+      .values({ name: "s", slug: `s-${crypto.randomUUID()}` })
+      .returning();
+    const [p] = await db
+      .insert(projects)
+      .values({ orgId: org?.id as string, name: "s", slug: "s" })
+      .returning();
+    const pid = p?.id as string;
+    const run = (trace: string, tool: { input: unknown; output?: unknown; error?: string }) =>
+      store.writeEvents(pid, [
+        {
+          type: "span-start",
+          span: {
+            id: `${trace}-r`,
+            traceId: trace,
+            parentId: null,
+            name: "support-agent",
+            type: "agent",
+            startTime: "2026-12-02T10:00:00.000Z",
+            input: { question: "hello" },
+            tags: [],
+            attributes: {},
+          },
+        },
+        {
+          type: "span-start",
+          span: {
+            id: `${trace}-t`,
+            traceId: trace,
+            parentId: `${trace}-r`,
+            name: "lookup_order",
+            type: "tool",
+            startTime: "2026-12-02T10:00:00.100Z",
+            input: tool.input,
+            tags: [],
+            attributes: {},
+          },
+        },
+        {
+          type: "span-end",
+          span: {
+            id: `${trace}-t`,
+            traceId: trace,
+            endTime: "2026-12-02T10:00:00.200Z",
+            output: tool.output,
+            status: tool.error ? "error" : "ok",
+            errorMessage: tool.error,
+          },
+        },
+      ]);
+    await run("in-input", { input: { order: "A-7781" } });
+    await run("in-output", { input: {}, output: { carrier: "FedEx Ground" } });
+    await run("in-error", { input: {}, error: "Warehouse TIMEOUT after 30s" });
+    const find = async (q: string) =>
+      (await store.listTraces(pid, { filters: { q } })).traces.map((t) => t.traceId).sort();
+    expect(await find("a-7781")).toEqual(["in-input"]);
+    expect(await find("fedex ground")).toEqual(["in-output"]);
+    expect(await find("warehouse timeout")).toEqual(["in-error"]);
+    expect(await find("SUPPORT-agent")).toEqual(["in-error", "in-input", "in-output"]);
+    expect(await find("50%_off")).toEqual([]);
+    expect(await find("output: fedex")).toEqual(["in-output"]);
+    expect(await find("input:fedex")).toEqual([]);
+    expect(await find('INPUT:"a-7781"')).toEqual(["in-input"]);
+    expect(await find("input:support-agent")).toEqual([]); // the name isn't an input
+    // with a time range too (ClickHouse also prunes spans by insert time)
+    const since = new Date("2026-12-01T00:00:00.000Z");
+    expect((await store.listTraces(pid, { filters: { q: "fedex", since } })).traces).toHaveLength(
+      1,
+    );
+  });
+});
+
+describe("parseSearch", () => {
+  it("reads input:/output: prefixes and quotes", () => {
+    expect(parseSearch("  refund ")).toEqual({ text: "refund", field: "all" });
+    expect(parseSearch('output: "not found"')).toEqual({ text: "not found", field: "output" });
+    expect(parseSearch("Input:x")).toEqual({ text: "x", field: "input" });
+    expect(parseSearch("input:")).toEqual({ text: "", field: "input" });
+    expect(parseSearch('"')).toEqual({ text: '"', field: "all" });
   });
 });
