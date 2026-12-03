@@ -7,6 +7,7 @@ import type { Judge } from "@agentscope/evals";
 import Anthropic from "@anthropic-ai/sdk";
 import { readFetch, serveStdio } from "./mcp.ts";
 import { type EvalModule, runEval } from "./run.ts";
+import { installSkill } from "./skill.ts";
 
 const HELP = `agentscope eval run --dataset <name> --entry <file.ts> [options]
 
@@ -27,6 +28,10 @@ Runs your agent over a dataset, scores every output, uploads an experiment and
 agentscope mcp        MCP server (stdio) for Claude Code / Cursor: issues, traces, spans,
                       sessions. Env: AGENTSCOPE_API_KEY (read-only key), AGENTSCOPE_URL
                       (dashboard, default http://localhost:3000).
+
+agentscope skill install [--user]
+                      add the AgentScope skill for Claude Code to ./.claude/skills
+                      (or ~/.claude/skills with --user). Pair it with the MCP server.
 
 Env: AGENTSCOPE_API_KEY (required), AGENTSCOPE_ENDPOINT (default http://localhost:4000),
      AGENTSCOPE_APP_URL (dashboard links, default http://localhost:3000),
@@ -67,6 +72,11 @@ async function main(argv: string[]): Promise<number> {
       return 2;
     }
     await serveStdio(readFetch(process.env.AGENTSCOPE_URL ?? "http://localhost:3000", key));
+    return 0;
+  }
+  if (cmd === "skill" && sub === "install") {
+    const path = await installSkill({ user: rest.includes("--user") });
+    console.log(`Installed the AgentScope skill → ${path}`);
     return 0;
   }
   if (cmd !== "eval" || sub !== "run") {

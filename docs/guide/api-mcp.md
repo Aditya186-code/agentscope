@@ -60,3 +60,14 @@ Other clients (Cursor, Claude Desktop) take the same command in their MCP JSON c
 ```
 
 Then ask: _"What's broken in my support agent? Find the failing step and fix the prompt."_ The agent goes `list_issues` → `get_issue` → `get_trace` → `get_span`.
+
+## Claude Code skill
+
+The MCP server gives Claude Code the tools; the AgentScope skill teaches it how to use them: start from issues, read the failing span, look one step earlier for the real cause, check 2–3 more runs, fix the prompt or tool, then verify with an eval. From your agent's repo:
+
+```bash
+pnpm --silent --dir /path/to/agentscope agentscope skill install          # ./.claude/skills/agentscope
+pnpm --silent --dir /path/to/agentscope agentscope skill install --user   # ~/.claude/skills (every project)
+```
+
+Claude Code picks it up when you ask about failing or slow runs. The file is `packages/cli/skill/SKILL.md`; edit your copy freely.
