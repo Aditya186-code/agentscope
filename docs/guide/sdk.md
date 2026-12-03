@@ -113,6 +113,18 @@ The wrapper returns the SDK's own promise unchanged, so `.withResponse()` and si
 
 **Not traced:** streaming calls (`stream: true` and `messages.stream()`) pass through untraced. Calls are also untraced when no scope is passed and no `AgentScope` has been created yet. An LLM call made outside any trace becomes its own single-span trace.
 
+## `wrapOpenAI(client, scope?)`
+
+Same idea for the `openai` package: `chat.completions.create` and `responses.create` become `llm` spans (`provider: "openai"`). OpenAI counts cached prompt tokens inside `prompt_tokens`; they're recorded as cache reads so cost uses the cached rate. The output is `{ message, finish_reason }` (chat) or `{ output, status }` (responses), so truncated answers (`finish_reason: "length"`) are detected as issues. Streaming calls pass through untraced. Replay currently works for Anthropic calls only.
+
+```ts
+import OpenAI from "openai";
+import { wrapOpenAI } from "@agentscope/sdk";
+const openai = wrapOpenAI(new OpenAI(), scope);
+```
+
+Costs: Claude and common OpenAI models are priced built in (`packages/pricing`). For any other model (Gemini, newer models, self-hosted) or your own contract rate, add a price under **Settings → Model prices**.
+
 ## `wrapMcpClient(client, scope?)`
 
 Wraps an MCP client (`@modelcontextprotocol/sdk` `Client`). Every `callTool()` becomes a `tool` span named after the tool, with the arguments as `input`, the result (`structuredContent`, else `content`) as `output`, and `mcp.server` / `mcp.method` attributes. A result with `isError: true` marks the span failed but is returned to your code unchanged, as MCP intends. Other client methods are untouched.

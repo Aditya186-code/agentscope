@@ -4,6 +4,7 @@ import {
   createClickHouse,
   createDb,
   createSpanStore,
+  customPrices,
   deliverAlert,
   getProviderKey,
   latestExperiment,
@@ -18,6 +19,7 @@ import {
   touchAlertRule,
 } from "@agentscope/db";
 import { summarize } from "@agentscope/evals";
+import type { ModelPrice } from "@agentscope/pricing";
 import {
   EXPERIMENT_QUEUE,
   EXPLAIN_QUEUE,
@@ -30,6 +32,7 @@ import {
   workerConnection,
 } from "@agentscope/queue";
 import type { ModelResponse, Request } from "@agentscope/replay";
+import type { IngestEvent } from "@agentscope/schema";
 import Anthropic from "@anthropic-ai/sdk";
 import { UnrecoverableError, Worker } from "bullmq";
 import { eq } from "drizzle-orm";
@@ -50,7 +53,21 @@ const store = createSpanStore(db);
 // run is scanned once it goes quiet. A Redis sorted set (score = due time) shared by replicas.
 const ISSUE_SCAN_KEY = "agentscope:issue-scan";
 const scanConn = workerConnection(REDIS_URL);
-const batcher = createBatcher(store, {
+// Custom model prices per project (Settings → Model prices), cached for 60 s.
+const priceCache = new Map<string, { at: number; prices: Promise<Record<string, ModelPrice>> }>();
+const pricesFor = (projectId: string) => {
+  const hit = priceCache.get(projectId);
+  if (hit && Date.now() - hit.at < 60_000) return hit.prices;
+  const prices = customPrices(db, projectId).catch(() => ({}));
+  priceCache.set(projectId, { at: Date.now(), prices });
+  return prices;
+};
+const pricedStore = {
+  writeEvents: async (projectId: string, events: IngestEvent[]) =>
+    store.writeEvents(projectId, events, { prices: await pricesFor(projectId) }),
+};
+
+const batcher = createBatcher(pricedStore, {
   onWritten: (projectId, events) => {
     const at = Date.now() + SCAN_DELAY_MS;
     const ids = traceIdsOf(events);

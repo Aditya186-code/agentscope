@@ -26,8 +26,8 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 - `db/test/` — `global-setup.ts` (creates `agentscope_test` in PG + CH), `stores.ts` `makeStores()` (runs a test against both stores), `env.ts`.
 - `queue/src/index.ts` — BullMQ: `createIngestQueue`, `IngestJob`, `ingestJobOptions`, `workerConnection`; `createReplayQueue`, `ReplayJob`, `REPLAY_QUEUE`.
 - `replay/src/index.ts` — pure replay engine: `runReplay`, `recordedToolResults`, `toolKey`, `stableStringify`, `applyEdits`, `cannotReplay`. Model call injected.
-- `pricing/src/` — `prices.ts` price table (Claude models), `cost.ts` cost calc + model-id normalisation; unknown model → null.
-- `sdk-ts/src/` — `client.ts` `AgentScope` (trace/span/startSpan/flush/shutdown, batching, sampling, redact), `anthropic.ts` `wrapAnthropic`, `redact.ts` `redactKeys`, `json.ts` JSON-safe snapshot.
+- `pricing/src/` — `prices.ts` (`PRICES` Claude, `OPENAI_PRICES`), `cost.ts` `calculateCost(model, usage, custom?)` + `normalizeModel`; unknown model → null. Per-project prices: `db/src/model-prices.ts` (`model_prices` table, `customPrices`, `unpricedModels`); worker passes them to `store.writeEvents(p, ev, { prices })` (60 s cache).
+- `sdk-ts/src/` — `client.ts` `AgentScope` (trace/span/startSpan/flush/shutdown, batching, sampling, redact), `anthropic.ts` `wrapAnthropic`, `openai.ts` `wrapOpenAI`/`openaiUsage`, `redact.ts` `redactKeys`, `json.ts` JSON-safe snapshot.
 
 ## apps/
 

@@ -49,7 +49,7 @@ function wrapMessages<M extends object>(messages: M, scope?: AgentScope): M {
         const s = scope ?? getDefaultScope();
         if (!s || params?.stream) return create(params, ...rest);
 
-        const model = typeof params.model === "string" ? params.model : undefined;
+        const model = typeof params?.model === "string" ? params.model : undefined;
         const span = s.startSpan(`anthropic.messages.create`, {
           type: "llm",
           provider: "anthropic",
