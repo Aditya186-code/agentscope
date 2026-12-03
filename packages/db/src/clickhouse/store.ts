@@ -9,6 +9,7 @@ import {
   type ListTracesOptions,
   type Overview,
   type OverviewOptions,
+  type PromptVersionSummary,
   type SessionSummary,
   type SpanStore,
   type SpanSummary,
@@ -275,6 +276,85 @@ export class ClickHouseSpanStore implements SpanStore {
     }));
   }
 
+  async listPromptVersions(
+    projectId: string,
+    opts: ListSessionsOptions = {},
+  ): Promise<PromptVersionSummary[]> {
+    const since = opts.since ?? new Date(Date.now() - 30 * 86_400_000);
+    const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+    // One row per span first (parts may be unmerged), then per version.
+    const rows = await this.ch
+      .query({
+        query: `SELECT v AS version, topK(1)(m)[1] AS model, count() AS calls,
+                  uniqExact(trace_id) AS traces, countIf(st = 'error') AS errors,
+                  min(t0) AS first_seen, max(t0) AS last_seen,
+                  avgIf(dateDiff('millisecond', t0, t1), t1 IS NOT NULL) AS avg_ms,
+                  sum(c) AS cost_usd, sum(tok) AS tokens,
+                  argMax(trace_id, t0) AS sample_trace, argMax(span_id, t0) AS sample_span
+                FROM (
+                  SELECT span_id, trace_id,
+                    JSONExtractString(anyLast(attributes), 'prompt.version') AS v,
+                    anyLast(model) AS m, anyLast(status) AS st, anyLast(start_time) AS t0,
+                    anyLast(end_time) AS t1, ifNull(anyLast(cost_usd), 0) AS c,
+                    ifNull(anyLast(prompt_tokens), 0) + ifNull(anyLast(completion_tokens), 0)
+                      + ifNull(anyLast(cache_read_tokens), 0) + ifNull(anyLast(cache_write_tokens), 0) AS tok
+                  FROM spans
+                  WHERE project_id = {projectId:String} AND span_id IN (
+                    SELECT span_id FROM spans WHERE project_id = {projectId:String}
+                      AND type = 'llm' AND start_time >= {since:DateTime64(3)})
+                  GROUP BY span_id, trace_id
+                )
+                WHERE v != ''
+                GROUP BY v ORDER BY last_seen DESC LIMIT {limit:UInt32}`,
+        query_params: { projectId, since: toCh(since), limit },
+        format: "JSONEachRow",
+      })
+      .then((r) =>
+        r.json<{
+          version: string;
+          model: string | null;
+          calls: string | number;
+          traces: string | number;
+          errors: string | number;
+          first_seen: string | null;
+          last_seen: string | null;
+          avg_ms: number | null;
+          cost_usd: number;
+          tokens: string | number;
+          sample_trace: string;
+          sample_span: string;
+        }>(),
+      );
+    return rows.map((r) => ({
+      version: r.version,
+      model: r.model || null,
+      calls: Number(r.calls),
+      traces: Number(r.traces),
+      errors: Number(r.errors),
+      firstSeen: fromCh(r.first_seen),
+      lastSeen: fromCh(r.last_seen),
+      avgMs: r.avg_ms == null || Number.isNaN(Number(r.avg_ms)) ? null : Number(r.avg_ms),
+      costUsd: Number(r.cost_usd ?? 0),
+      tokens: Number(r.tokens ?? 0),
+      sampleTraceId: r.sample_trace,
+      sampleSpanId: r.sample_span,
+    }));
+  }
+
+  async promptVersionTraceIds(projectId: string, version: string, limit = 500) {
+    const rows = await this.ch
+      .query({
+        query: `SELECT trace_id FROM spans
+                WHERE project_id = {projectId:String} AND type = 'llm'
+                  AND JSONExtractString(attributes, 'prompt.version') = {version:String}
+                GROUP BY trace_id ORDER BY max(start_time) DESC LIMIT {limit:UInt32}`,
+        query_params: { projectId, version, limit: Math.min(limit, 5000) },
+        format: "JSONEachRow",
+      })
+      .then((r) => r.json<{ trace_id: string }>());
+    return rows.map((r) => r.trace_id);
+  }
+
   async listTraces(projectId: string, opts: ListTracesOptions = {}): Promise<TraceListPage> {
     const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
     const cursor = decodeCursor(opts.cursor);
@@ -299,6 +379,14 @@ export class ClickHouseSpanStore implements SpanStore {
     if (f.name) add(where, "name = {name:String}", "name", f.name);
     if (f.userId) add(where, "user_id = {userId:String}", "userId", f.userId);
     if (f.sessionId) add(where, "session_id = {sessionId:String}", "sessionId", f.sessionId);
+    if (f.promptVersion)
+      add(
+        where,
+        `trace_id IN (SELECT trace_id FROM spans WHERE project_id = {projectId:String}
+          AND JSONExtractString(attributes, 'prompt.version') = {promptVersion:String})`,
+        "promptVersion",
+        f.promptVersion,
+      );
     if (f.tag) add(where, "has(tags, {tag:String})", "tag", f.tag);
     if (f.since) add(where, "start_time >= {since:DateTime64(3)}", "since", toCh(f.since));
     if (cursor) {

@@ -20,6 +20,8 @@ export interface UrlFilters {
   user?: string;
   /** Exact session id (set from the Sessions page). */
   session?: string;
+  /** Prompt version (from the Prompts page). */
+  prompt?: string;
   range?: RangeKey;
   /** USD, e.g. "0.05" */
   cost?: string;
@@ -35,6 +37,7 @@ export const FILTER_KEYS = [
   "tag",
   "user",
   "session",
+  "prompt",
   "range",
   "cost",
   "dur",
@@ -72,6 +75,8 @@ export function parseFilters(
   if (user) url.user = db.userId = user;
   const session = str(params.session);
   if (session) url.session = db.sessionId = session;
+  const prompt = str(params.prompt);
+  if (prompt) url.prompt = db.promptVersion = prompt;
   const range = str(params.range);
   if (range && range in RANGES) {
     url.range = range as RangeKey;

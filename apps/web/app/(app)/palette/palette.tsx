@@ -54,6 +54,13 @@ export function Palette({
         run: go("/sessions"),
       },
       {
+        id: "go-prompts",
+        group: "Go to",
+        title: "Prompts",
+        keywords: "prompt versions system prompt compare regressions",
+        run: go("/prompts"),
+      },
+      {
         id: "go-overview",
         group: "Go to",
         title: "Overview",

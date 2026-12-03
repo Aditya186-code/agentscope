@@ -12,6 +12,7 @@ import {
   ruleSpend,
   saveOnlineScore,
   setScoreRuleEnabled,
+  traceQuality,
 } from "./online-scores.ts";
 import { organizations, projects } from "./schema.ts";
 
@@ -75,6 +76,13 @@ describe("online scores", () => {
     expect(await onlineScoresForTrace(db, pid, "t2")).toEqual([
       { rule: "Helpful", score: 0, reason: "run failed", judgedBy: "rule", costUsd: 0 },
     ]);
+
+    expect(await traceQuality(db, pid, ["t1", "t2", "t3"])).toEqual({
+      scored: 2,
+      avgScore: 0.5,
+      issueRuns: 0,
+    });
+    expect(await traceQuality(db, pid, [])).toEqual({ scored: 0, avgScore: null, issueRuns: 0 });
 
     await setScoreRuleEnabled(db, pid, rule.id, false);
     expect(await enabledScoreRules(db, pid)).toEqual([]);

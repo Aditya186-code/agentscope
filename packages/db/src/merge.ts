@@ -1,5 +1,6 @@
 import { calculateCost, type ModelPrice } from "@agentscope/pricing";
 import type { IngestEvent } from "@agentscope/schema";
+import { PROMPT_VERSION_ATTR, promptVersion } from "./prompt-version.ts";
 import type { SpanInsert } from "./schema.ts";
 
 /** Payloads above this are replaced by a preview so one huge prompt can't bloat the table. */
@@ -48,7 +49,7 @@ export function mergeEvents(
           sessionId: e.sessionId,
           userId: e.userId,
           tags: e.tags,
-          attributes: e.attributes,
+          attributes: withPromptVersion(e.type, e.input, e.attributes),
         }),
       );
     } else {
@@ -84,4 +85,15 @@ export function mergeEvents(
   }
 
   return [...rows.values()];
+}
+
+/** LLM spans get `prompt.version` (hash of system prompt + tools) unless the user set one. */
+function withPromptVersion(
+  type: string | undefined,
+  input: unknown,
+  attrs: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (type !== "llm" || attrs?.[PROMPT_VERSION_ATTR]) return attrs;
+  const v = promptVersion(input);
+  return v ? { ...attrs, [PROMPT_VERSION_ATTR]: v } : attrs;
 }

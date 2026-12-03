@@ -60,10 +60,10 @@ export function ProjectSwitcher({ current, projects }: { current: P; projects: P
         aria-haspopup="menu"
         className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-raised min-w-0"
       >
-        <span className="text-muted truncate max-w-[140px] hidden sm:inline">
+        <span className="text-muted truncate max-w-[140px] hidden xl:inline">
           {current.orgName}
         </span>
-        <span className="text-faint hidden sm:inline">/</span>
+        <span className="text-faint hidden xl:inline">/</span>
         <span className="truncate max-w-[140px]">{current.projectName}</span>
         <span className="text-faint text-[10px]">▾</span>
       </button>
