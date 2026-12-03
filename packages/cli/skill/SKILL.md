@@ -18,7 +18,7 @@ claude mcp add agentscope -e AGENTSCOPE_API_KEY=as_live_... -e AGENTSCOPE_URL=ht
 
 1. **Find the problem.**
    - "What's broken?" → `list_issues` (open by default), pick the issue with the most runs or the newest.
-   - A specific symptom → `list_traces` with filters: `status: "error"`, `range: "24h"`, `name` (agent), `user`, `session`, `q` (text), `cost` (min USD), `dur` (min seconds).
+   - A specific symptom → `list_traces` with filters: `status: "error"`, `range: "24h"`, `name` (agent), `user`, `session`, `q` (text in any input/output/error; `input:`/`output:` prefixes), `cost` (min USD), `dur` (min seconds).
 2. **Understand it.** `get_issue` explains what the detector means and lists recent trace ids. `get_trace` shows the span tree with timings, models, costs and errors.
 3. **Read the failing step.** `get_span` on the span that errored or first went wrong. Compare the LLM's input (system prompt, messages, tool results) with its output. The root cause is often one step _before_ the visible error: a tool that returned an error string the model ignored, a missing field in a tool result, a truncated response (`max_tokens`), or a prompt that allows the wrong action.
 4. **Check it's not a one-off.** Open 2–3 more traces from the same issue and confirm they fail the same way.

@@ -27,7 +27,7 @@ export interface TraceListPage {
 }
 
 export interface TraceFilters {
-  /** Case-insensitive match on trace name or input. */
+  /** Case-insensitive text match on the trace name, or any span's input, output or error. */
   q?: string;
   status?: "ok" | "error";
   /** Exact root span name. */
@@ -200,6 +200,18 @@ export function fillBuckets(
 const { input: _input, output: _output, ...summaryColumns } = getTableColumns(spans);
 
 /** Cursor = "<root start_time ISO>|<root span id>", ordered newest first. */
+/**
+ * Search text and where to look: `input:refund` / `output:"not found"` narrow it to span
+ * inputs or outputs; plain text also matches the trace name and error messages.
+ */
+export function parseSearch(q: string): { text: string; field: "all" | "input" | "output" } {
+  const m = q.trim().match(/^(input|output):\s*(.*)$/i);
+  const field = (m?.[1]?.toLowerCase() as "input" | "output" | undefined) ?? "all";
+  let text = (m ? (m[2] as string) : q).trim();
+  if (text.length > 1 && text.startsWith('"') && text.endsWith('"')) text = text.slice(1, -1);
+  return { text, field };
+}
+
 export function decodeCursor(cursor: string | null | undefined): [Date, string] | null {
   if (!cursor) return null;
   const i = cursor.lastIndexOf("|");
@@ -257,9 +269,17 @@ export class PostgresSpanStore implements SpanStore {
     const cursor = decodeCursor(opts.cursor);
     const f = opts.filters ?? {};
     const where: SQL[] = [];
-    if (f.q?.trim()) {
-      const like = `%${f.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      where.push(sql`(r.name ilike ${like} or r.input::text ilike ${like})`);
+    const search = f.q ? parseSearch(f.q) : null;
+    if (search?.text) {
+      const like = `%${search.text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+      const inSpan =
+        search.field === "input"
+          ? sql`m.input::text ilike ${like}`
+          : search.field === "output"
+            ? sql`m.output::text ilike ${like}`
+            : sql`(m.input::text ilike ${like} or m.output::text ilike ${like} or m.error_message ilike ${like})`;
+      const spanMatch = sql`exists (select 1 from spans m where m.project_id = r.project_id and m.trace_id = r.trace_id and ${inSpan})`;
+      where.push(search.field === "all" ? sql`(r.name ilike ${like} or ${spanMatch})` : spanMatch);
     }
     if (f.name) where.push(sql`r.name = ${f.name}`);
     if (f.userId) where.push(sql`r.user_id = ${f.userId}`);

@@ -12,6 +12,7 @@ import {
   type Overview,
   type OverviewOptions,
   type PromptVersionSummary,
+  parseSearch,
   type SessionSummary,
   type SpanStore,
   type SpanSummary,
@@ -449,13 +450,23 @@ export class ClickHouseSpanStore implements SpanStore {
       list.push(cond);
     };
 
-    if (f.q?.trim())
+    const search = f.q ? parseSearch(f.q) : null;
+    if (search?.text) {
+      const has = (col: string) =>
+        `positionCaseInsensitiveUTF8(ifNull(${col}, ''), {q:String}) > 0`;
+      const inSpan =
+        search.field === "all"
+          ? `(${has("input")} OR ${has("output")} OR ${has("error_message")})`
+          : has(search.field);
+      // created_at (insert time) >= since prunes old spans; end rows carry no start_time.
+      const spanMatch = `trace_id IN (SELECT trace_id FROM spans WHERE project_id = {projectId:String}${f.since ? " AND created_at >= {since:DateTime64(3)}" : ""} AND ${inSpan})`;
       add(
         where,
-        "(positionCaseInsensitiveUTF8(ifNull(name, ''), {q:String}) > 0 OR positionCaseInsensitiveUTF8(ifNull(input_preview, ''), {q:String}) > 0)",
+        search.field === "all" ? `(${has("name")} OR ${spanMatch})` : spanMatch,
         "q",
-        f.q.trim(),
+        search.text,
       );
+    }
     if (f.name) add(where, "name = {name:String}", "name", f.name);
     if (f.userId) add(where, "user_id = {userId:String}", "userId", f.userId);
     if (f.sessionId) add(where, "session_id = {sessionId:String}", "sessionId", f.sessionId);

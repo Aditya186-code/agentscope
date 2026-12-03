@@ -65,7 +65,10 @@ export function FilterBar({ filters, facets }: { filters: UrlFilters; facets: Tr
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}
-          placeholder="Search name or input"
+          placeholder="Search inputs, outputs, errors"
+          title={
+            'Matches the run name and any step\'s input, output or error. Narrow with input: or output: (e.g. output:"not found").'
+          }
           className={`${control} w-[220px] pr-7 placeholder:text-faint`}
         />
         <kbd className="absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none">/</kbd>

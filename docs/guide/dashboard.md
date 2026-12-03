@@ -41,17 +41,17 @@ When the project has no traces, the page shows the three setup steps (create a k
 
 #### Filters
 
-| Control  | URL param | Matches                                                                                                        |
-| -------- | --------- | -------------------------------------------------------------------------------------------------------------- |
-| Search   | `q`       | trace name or input text, case-insensitive (`%` and `_` match literally); applied 250 ms after you stop typing |
-| Status   | `status`  | `ok` or `error` (a trace is an error if any span failed)                                                       |
-| Time     | `range`   | `15m`, `1h`, `24h`, `7d`, `30d` (traces started within that window)                                            |
-| Agent    | `name`    | exact root span name                                                                                           |
-| Model    | `model`   | any span in the trace used this model                                                                          |
-| Tag      | `tag`     | root span has this tag                                                                                         |
-| User     | `user`    | root span `userId`                                                                                             |
-| Cost ≥ $ | `cost`    | total trace cost in USD, e.g. `0.05`                                                                           |
-| Time ≥ s | `dur`     | root span duration in seconds, e.g. `2.5`                                                                      |
+| Control  | URL param | Matches                                                                                                                                                                                       |
+| -------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Search   | `q`       | the run name and every step's input, output and error message, case-insensitive. `input:refund` or `output:"not found"` narrows it to inputs or outputs. Applied 250 ms after you stop typing |
+| Status   | `status`  | `ok` or `error` (a trace is an error if any span failed)                                                                                                                                      |
+| Time     | `range`   | `15m`, `1h`, `24h`, `7d`, `30d` (traces started within that window)                                                                                                                           |
+| Agent    | `name`    | exact root span name                                                                                                                                                                          |
+| Model    | `model`   | any span in the trace used this model                                                                                                                                                         |
+| Tag      | `tag`     | root span has this tag                                                                                                                                                                        |
+| User     | `user`    | root span `userId`                                                                                                                                                                            |
+| Cost ≥ $ | `cost`    | total trace cost in USD, e.g. `0.05`                                                                                                                                                          |
+| Time ≥ s | `dur`     | root span duration in seconds, e.g. `2.5`                                                                                                                                                     |
 
 The Agent, Model and Tag dropdowns are filled from the last 30 days of data. Cost, duration and user apply on `Enter` or when the field loses focus. **Clear N filters** resets everything; active filters are highlighted.
 

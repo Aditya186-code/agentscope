@@ -12,6 +12,14 @@ test("create key → ingest → find the trace → inspect the failing step → 
   await waitForTrace(page, "e2e-broken");
   await expect(row(page, "e2e-happy")).toBeVisible();
 
+  // Search reaches inside the steps: the error text is only on the failing tool span.
+  await page.locator("#trace-search").fill("ORDER 9999 NOT FOUND");
+  await expect(page).toHaveURL(/q=ORDER/);
+  await expect(row(page, "e2e-happy")).toHaveCount(0);
+  await expect(row(page, "e2e-broken")).toBeVisible();
+  await page.locator("#trace-search").fill("");
+  await expect(row(page, "e2e-happy")).toBeVisible();
+
   // Errors filter keeps only the failing trace, and lives in the URL.
   await page.getByRole("button", { name: "Errors" }).click();
   await expect(page).toHaveURL(/status=error/);
