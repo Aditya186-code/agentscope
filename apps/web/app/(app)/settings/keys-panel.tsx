@@ -9,14 +9,28 @@ interface Key {
   id: string;
   name: string;
   prefix: string;
+  scope: "ingest" | "read";
   createdAt: string;
   lastUsedAt: string | null;
   revokedAt: string | null;
 }
 
-export function KeysPanel({ keys, endpoint }: { keys: Key[]; endpoint: string }) {
-  const [created, setCreated] = useState<{ key: string; name: string } | null>(null);
+export function KeysPanel({
+  keys,
+  endpoint,
+  appUrl,
+}: {
+  keys: Key[];
+  endpoint: string;
+  appUrl: string;
+}) {
+  const [created, setCreated] = useState<{
+    key: string;
+    name: string;
+    scope: "ingest" | "read";
+  } | null>(null);
   const [name, setName] = useState("");
+  const [scope, setScope] = useState<"ingest" | "read">("ingest");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -32,9 +46,9 @@ export function KeysPanel({ keys, endpoint }: { keys: Key[]; endpoint: string })
           setError(null);
           start(async () => {
             try {
-              const res = await createKeyAction(name);
+              const res = await createKeyAction(name, scope);
               if (res.ok) {
-                setCreated({ key: res.key, name: res.name });
+                setCreated({ key: res.key, name: res.name, scope: res.scope });
                 setName("");
               } else setError(res.error);
             } catch (err) {
@@ -54,6 +68,18 @@ export function KeysPanel({ keys, endpoint }: { keys: Key[]; endpoint: string })
           placeholder="Key name, e.g. production or laptop"
           className="h-9 px-3 rounded-md bg-surface border border-line focus:border-accent outline-none flex-1 min-w-[220px] placeholder:text-faint"
         />
+        <label htmlFor="key-scope" className="sr-only">
+          Key type
+        </label>
+        <select
+          id="key-scope"
+          value={scope}
+          onChange={(e) => setScope(e.target.value as "ingest" | "read")}
+          className="h-9 px-2 rounded-md bg-surface border border-line focus:border-accent outline-none"
+        >
+          <option value="ingest">Ingest (send traces, CI evals)</option>
+          <option value="read">Read-only (API, MCP)</option>
+        </select>
         <button
           type="submit"
           disabled={pending}
@@ -64,7 +90,12 @@ export function KeysPanel({ keys, endpoint }: { keys: Key[]; endpoint: string })
       </form>
       {error && <p className="text-error text-[12px]">{error}</p>}
 
-      {created && <NewKey created={created} endpoint={endpoint} onDone={() => setCreated(null)} />}
+      {created &&
+        (created.scope === "read" ? (
+          <NewReadKey created={created} appUrl={appUrl} onDone={() => setCreated(null)} />
+        ) : (
+          <NewKey created={created} endpoint={endpoint} onDone={() => setCreated(null)} />
+        ))}
 
       <div className="border border-line rounded-lg overflow-hidden bg-surface">
         {keys.length === 0 ? (
@@ -78,6 +109,7 @@ export function KeysPanel({ keys, endpoint }: { keys: Key[]; endpoint: string })
                 <tr className="text-left text-[11px] uppercase tracking-wider text-faint border-b border-line">
                   <th className="font-medium px-4 py-2">Name</th>
                   <th className="font-medium py-2 pr-4">Key</th>
+                  <th className="font-medium py-2 pr-4">Type</th>
                   <th className="font-medium py-2 pr-4">Created</th>
                   <th className="font-medium py-2 pr-4">Last used</th>
                   <th className="font-medium py-2 pr-4 text-right" aria-label="Actions" />
@@ -91,6 +123,9 @@ export function KeysPanel({ keys, endpoint }: { keys: Key[]; endpoint: string })
                   >
                     <td className="px-4 py-2.5 font-medium">{k.name}</td>
                     <td className="py-2.5 pr-4 font-mono text-[12px]">{k.prefix}…</td>
+                    <td className="py-2.5 pr-4 text-[12px] text-muted">
+                      {k.scope === "read" ? "read-only" : "ingest"}
+                    </td>
                     <td className="py-2.5 pr-4">{fmtAgo(k.createdAt)}</td>
                     <td className="py-2.5 pr-4">{k.lastUsedAt ? fmtAgo(k.lastUsedAt) : "Never"}</td>
                     <td className="py-2.5 pr-4 text-right whitespace-nowrap">
@@ -168,6 +203,39 @@ export function NewKey({
       </div>
       <CopyField value={created.key} label="API key" />
       <Snippet title="Use it" apiKey={created.key} endpoint={endpoint} />
+      <button type="button" onClick={onDone} className="self-start text-muted hover:text-fg">
+        I've saved it
+      </button>
+    </div>
+  );
+}
+
+/** A read key: show it once plus the MCP config for Claude Code / Cursor. */
+function NewReadKey({
+  created,
+  appUrl,
+  onDone,
+}: {
+  created: { key: string; name: string };
+  appUrl: string;
+  onDone: () => void;
+}) {
+  const cmd = `claude mcp add agentscope -e AGENTSCOPE_API_KEY=${created.key} -e AGENTSCOPE_URL=${appUrl} -- pnpm --silent --dir /path/to/agentscope agentscope mcp`;
+  return (
+    <div className="flex flex-col gap-3 border border-accent rounded-lg p-4 bg-accent-soft">
+      <div className="flex flex-col gap-1">
+        <h3 className="font-semibold">Read-only key "{created.name}" created</h3>
+        <p className="text-muted">
+          Copy it now. You won't be able to see it again. It can read traces, issues and sessions
+          (the read API and MCP server) but can't send data.
+        </p>
+      </div>
+      <CopyField value={created.key} label="API key" />
+      <CopyField value={cmd} label="Add to Claude Code" />
+      <p className="text-[12px] text-muted">
+        Replace <code className="font-mono">/path/to/agentscope</code> with your checkout. API:{" "}
+        <code className="font-mono">curl -H "Authorization: Bearer …" {appUrl}/api/v1/issues</code>
+      </p>
       <button type="button" onClick={onDone} className="self-start text-muted hover:text-fg">
         I've saved it
       </button>

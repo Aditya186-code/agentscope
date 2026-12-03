@@ -63,15 +63,19 @@ async function selectProject(projectId: string) {
 }
 
 export type CreateKeyResult =
-  | { ok: true; key: string; name: string }
+  | { ok: true; key: string; name: string; scope: "ingest" | "read" }
   | { ok: false; error: string };
 
-export async function createKeyAction(name: string): Promise<CreateKeyResult> {
+export async function createKeyAction(
+  name: string,
+  scope: "ingest" | "read" = "ingest",
+): Promise<CreateKeyResult> {
   const ctx = await context();
   const clean = name.trim().slice(0, 64) || "Untitled key";
-  const { key } = await createApiKey(db, ctx.project.projectId, clean);
+  const s = scope === "read" ? "read" : "ingest";
+  const { key } = await createApiKey(db, ctx.project.projectId, clean, s);
   revalidatePath("/settings");
-  return { ok: true, key, name: clean };
+  return { ok: true, key, name: clean, scope: s };
 }
 
 export async function revokeKeyAction(keyId: string): Promise<{ ok: boolean }> {

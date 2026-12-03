@@ -12,6 +12,7 @@ export const DOC_PAGES = [
   { slug: "dashboard", title: "Dashboard", file: "docs/guide/dashboard.md" },
   { slug: "evals", title: "Datasets & evals", file: "docs/guide/evals.md" },
   { slug: "ci", title: "CLI & CI", file: "docs/guide/ci.md" },
+  { slug: "api-mcp", title: "Read API & MCP", file: "docs/guide/api-mcp.md" },
   { slug: "deploy", title: "Deploy", file: "docs/guide/deploy.md" },
   { slug: "architecture", title: "Architecture", file: "docs/guide/architecture.md" },
 ] as const;
