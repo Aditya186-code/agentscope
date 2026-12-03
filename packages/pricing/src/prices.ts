@@ -67,3 +67,19 @@ export const OPENAI_PRICES: Record<string, ModelPrice> = {
   o3: oa(2, 8, 0.5),
   "o4-mini": oa(1.1, 4.4, 0.275),
 };
+
+/**
+ * Google Gemini API standard-tier prices (USD per 1M, text input; ai.google.dev/gemini-api/docs/pricing,
+ * checked 2026-12-03). Implicit caching: cached tokens are discounted, no write surcharge.
+ * Others (Flash-Lite, Gemini 3, audio input): add a custom price per project.
+ */
+export const GOOGLE_PRICES: Record<string, ModelPrice> = {
+  "gemini-2.5-pro": {
+    input: 1.25,
+    output: 10,
+    cacheRead: 0.125,
+    cacheWrite: 1.25,
+    longContext: { aboveInputTokens: 200_000, input: 2.5, output: 15 },
+  },
+  "gemini-2.5-flash": { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0.3 },
+};

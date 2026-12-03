@@ -29,14 +29,17 @@ There was no migration. See decisions.md.
 
 Settings → Privacy → **Turn on**. The worker masks inputs, outputs and errors before storing them (migration `0011_redact_pii`).
 
+## Also merged: #20 OTel dialects + Gemini prices
+
+The OTLP ingest now reads OpenInference, the Vercel AI SDK and OpenLLMetry. Gemini 2.5 Pro and Flash are priced. The docs (ingest-api.md) cover dual-export.
+
 ## Next (from docs/research/post-week-8-roadmap.md)
 
 In priority order:
 
-1. OTel GenAI dialect adapters on ingest, plus pricing for non-Claude models.
-2. Review queues (humans label runs, which feed datasets).
-3. Multi-agent graph view.
-4. Retention / GDPR delete (per project, plus delete by `userId`).
+1. Review queues (humans label runs, which feed datasets).
+2. Multi-agent graph view.
+3. Retention / GDPR delete (per project, plus delete by `userId`).
 
 ## Things only the user can do
 

@@ -59,6 +59,17 @@ describe("other providers and custom prices", () => {
     expect(calculateCost("gpt-4.1", { cacheReadTokens: 1_000_000 })).toBeCloseTo(0.5);
     expect(calculateCost("gemini-9-ultra", { promptTokens: 1000 })).toBeNull();
   });
+  it("prices Gemini 2.5 Pro / Flash, incl. router prefixes and the >200k tier", () => {
+    expect(calculateCost("gemini-2.5-flash", { promptTokens: 1_000_000 })).toBeCloseTo(0.3);
+    expect(calculateCost("google/gemini-2.5-pro", { completionTokens: 1_000_000 })).toBeCloseTo(10);
+    expect(calculateCost("models/gemini-2.5-pro", { cacheReadTokens: 100_000 })).toBeCloseTo(
+      0.0125,
+    );
+    // cache reads follow the tier too: $0.25 / 1M above 200k (Google's long-context cache rate)
+    expect(calculateCost("gemini-2.5-pro", { cacheReadTokens: 1_000_000 })).toBeCloseTo(0.25);
+    // above 200k input tokens the whole request is billed at the long-context rate
+    expect(calculateCost("gemini-2.5-pro", { promptTokens: 300_000 })).toBeCloseTo(0.75);
+  });
   it("custom prices win and cover unknown models", () => {
     const custom = {
       "gemini-9-ultra": { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2 },

@@ -188,7 +188,32 @@ Mapping (OTel GenAI semantic conventions; several generations of attribute names
 | `user.id` / `enduser.id`, `session.id` / `gen_ai.conversation.id`                                        | user, session                            |
 | `gen_ai.provider.name` / `gen_ai.system`, resource `service.name`                                        | provider, `service.name` attribute       |
 
-Other attributes are kept as span attributes (up to 64, values capped at 1 KB). Responses follow OTLP: `200` with an empty body (protobuf) or `{}` (JSON); spans missing ids or a start time are reported in `partialSuccess.rejectedSpans`. `400 invalid_otlp`, `401`, `413`, `503` as for `/v1/ingest`.
+Other frameworks' attribute dialects are read too, so their traces show up with no AgentScope SDK:
+
+| Dialect (who emits it)                                                                      | Read                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **OpenInference** (Arize Phoenix instrumentors: LlamaIndex, CrewAI, OpenAI Agents, DSPy, …) | `openinference.span.kind` (LLM → llm, TOOL → tool, AGENT → agent, RETRIEVER / EMBEDDING / RERANKER → retrieval), `llm.input_messages.N.message.*` / `llm.output_messages.N.message.*` (incl. multi-part contents and tool calls), `llm.model_name`, `llm.provider`, `llm.token_count.*` (cached tokens are taken out of the prompt count), `tool.name`, `input.value` / `output.value` |
+| **Vercel AI SDK** (`experimental_telemetry: { isEnabled: true }`)                           | Only `ai.*.doGenerate` / `doStream` spans are LLM calls. The outer `ai.generateText` / `ai.streamText` span is an agent span with no usage, so cost isn't counted twice. Also read: `ai.toolCall` spans, `ai.prompt` / `ai.prompt.messages`, `ai.response.text` / `toolCalls`, `ai.usage.*`, `ai.model.*`, and `ai.telemetry.metadata.userId` / `sessionId`.                           |
+| **OpenLLMetry / Traceloop**                                                                 | `gen_ai.prompt.N.*` / `gen_ai.completion.N.*`, `traceloop.span.kind` (workflow / agent → agent, tool → tool), `traceloop.entity.name` / `input` / `output`, `traceloop.association.properties.user_id` / `session_id`                                                                                                                                                                  |
+
+Token usage is only read on LLM spans, because wrapper spans in several frameworks repeat their children's totals. Other attributes are kept as span attributes (up to 64, values capped at 1 KB), so anything not mapped still shows in the inspector. Responses follow OTLP: `200` with an empty body (protobuf) or `{}` (JSON); spans missing ids or a start time are reported in `partialSuccess.rejectedSpans`. `400 invalid_otlp`, `401`, `413`, `503` as for `/v1/ingest`.
+
+### Keep your current tracing backend
+
+AgentScope is just another OTLP endpoint, so you can send to it alongside Datadog, Grafana or Honeycomb. In the OpenTelemetry Collector, add a second exporter to the traces pipeline:
+
+```yaml
+exporters:
+  otlphttp/agentscope:
+    traces_endpoint: https://ingest.your-agentscope.example/v1/traces
+    headers: { Authorization: "Bearer ${env:AGENTSCOPE_API_KEY}" }
+service:
+  pipelines:
+    traces:
+      exporters: [otlp/datadog, otlphttp/agentscope] # existing exporter(s) + AgentScope
+```
+
+Without a Collector, add a second `BatchSpanProcessor(new OTLPTraceExporter({ url, headers }))` to your tracer provider (Python: `tracer_provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=..., headers=...)))`).
 
 ## `GET /v1/datasets/:name`
 

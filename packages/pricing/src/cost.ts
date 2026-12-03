@@ -1,4 +1,4 @@
-import { type ModelPrice, OPENAI_PRICES, PRICES } from "./prices.ts";
+import { GOOGLE_PRICES, type ModelPrice, OPENAI_PRICES, PRICES } from "./prices.ts";
 
 export interface TokenUsage {
   /** Uncached input tokens (Anthropic's `usage.input_tokens`). */
@@ -17,7 +17,8 @@ export function normalizeModel(model: string): string {
   return model
     .trim()
     .toLowerCase()
-    .replace(/^(?:anthropic|openai)\//, "")
+    .replace(/^(?:anthropic|openai|google|gemini|vertex_ai|models)\//, "")
+    .replace(/^models\//, "")
     .replace(/^(?:[a-z]{2,6}\.)?anthropic\./, "")
     .replace(/-\d{4}-\d{2}-\d{2}$/, "")
     .replace(/@\d{8}$/, "")
@@ -31,7 +32,13 @@ export function getPrice(
   custom?: Record<string, ModelPrice>,
 ): ModelPrice | undefined {
   const id = normalizeModel(model);
-  return custom?.[model.trim().toLowerCase()] ?? custom?.[id] ?? PRICES[id] ?? OPENAI_PRICES[id];
+  return (
+    custom?.[model.trim().toLowerCase()] ??
+    custom?.[id] ??
+    PRICES[id] ??
+    OPENAI_PRICES[id] ??
+    GOOGLE_PRICES[id]
+  );
 }
 
 /** Cost in USD, or null when the model is unknown (we never guess a price). */
