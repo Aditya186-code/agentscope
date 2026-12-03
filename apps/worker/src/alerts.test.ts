@@ -38,7 +38,7 @@ function harness(rules: AlertRule[], t: OverviewPoint, ok = true) {
   let queries = 0;
   const deps = {
     rules: async () => rules,
-    totals: async () => {
+    totals: async (_projectId: string, _since: Date, _until: Date) => {
       queries++;
       return t;
     },
@@ -60,7 +60,7 @@ function harness(rules: AlertRule[], t: OverviewPoint, ok = true) {
 describe("checkAlerts", () => {
   it("fires once when the error rate crosses the threshold, posting Slack text", async () => {
     const h = harness([rule({})], totals({ traces: 20, errors: 5 }));
-    expect(await checkAlerts(h.deps)).toEqual({ fired: 1, resolved: 0 });
+    expect(await checkAlerts(h.deps)).toEqual({ fired: 1, resolved: 0, digests: 0 });
     expect(h.posts[0]?.body.text).toContain(
       "error rate is 25.0% over the last 15 min, above 10.0%",
     );
@@ -81,7 +81,7 @@ describe("checkAlerts", () => {
       1,
     );
     const h = harness([rule({ state: "firing" })], totals({ traces: 20, errors: 0 }));
-    expect(await checkAlerts(h.deps)).toEqual({ fired: 0, resolved: 1 });
+    expect(await checkAlerts(h.deps)).toEqual({ fired: 0, resolved: 1, digests: 0 });
     expect(h.posts[0]?.body.text).toMatch(/^✅ Resolved/);
   });
 
@@ -95,7 +95,7 @@ describe("checkAlerts", () => {
       totals({ traces: 500, costUsd: 3 }),
       false,
     );
-    expect(await checkAlerts(h.deps)).toEqual({ fired: 2, resolved: 0 });
+    expect(await checkAlerts(h.deps)).toEqual({ fired: 2, resolved: 0, digests: 0 });
     expect(h.queries()).toBe(1);
     expect(h.records.every((r) => r.delivered === false)).toBe(true);
   });
@@ -124,5 +124,43 @@ describe("checkScoreDrop", () => {
       },
     );
     expect(none).toBe(0);
+  });
+});
+
+describe("cost spike + daily digest", () => {
+  it("compares the window's cost per trace with the 7 days before it", async () => {
+    const calls: [string, string][] = [];
+    const h = harness(
+      [rule({ metric: "cost_spike", threshold: "3", name: "Spend spike" })],
+      totals({}),
+    );
+    h.deps.totals = async (_p: string, since: Date, until: Date) => {
+      calls.push([since.toISOString(), until.toISOString()]);
+      // window: $4 over 10 traces; baseline: $0.10/trace
+      return since.toISOString() === "2026-12-02T09:45:00.000Z"
+        ? totals({ traces: 10, costUsd: 4 })
+        : totals({ traces: 1000, costUsd: 100 });
+    };
+    const r = await checkAlerts(h.deps);
+    expect(r.fired).toBe(1);
+    expect(calls).toEqual([
+      ["2026-12-02T09:45:00.000Z", "2026-12-02T10:00:00.000Z"],
+      ["2026-11-25T09:45:00.000Z", "2026-12-02T09:45:00.000Z"],
+    ]);
+    expect(h.posts[0]?.body.text).toContain("4.0× normal");
+  });
+
+  it("sends the digest once a day with yesterday's comparison and open issues", async () => {
+    const r1 = rule({ metric: "daily_digest", name: "Daily digest", threshold: "0" });
+    const h = harness([r1], totals({ traces: 50, costUsd: 2 }));
+    const deps = { ...h.deps, openIssues: async () => 3 };
+    expect(await checkAlerts(deps)).toMatchObject({ digests: 1, fired: 0 });
+    expect(h.records[0]?.kind).toBe("digest");
+    expect(h.posts[0]?.body.text).toMatch(/daily digest: acme\/support[\s\S]*3 open agent issues/);
+    expect(h.queries()).toBe(2); // last 24 h + the 24 h before
+
+    r1.lastFiredAt = new Date("2026-12-02T06:00:00Z"); // 4 h ago
+    expect(await checkAlerts(deps)).toMatchObject({ digests: 0 });
+    expect(h.posts).toHaveLength(1);
   });
 });

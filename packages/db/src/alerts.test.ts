@@ -7,6 +7,8 @@ import {
   createAlertRule,
   decideAlert,
   deleteAlertRule,
+  digestDue,
+  digestMessage,
   getAlertRule,
   listAlertEvents,
   listAlertRules,
@@ -115,6 +117,32 @@ describe("alert rules", () => {
     const [ev] = await listAlertEvents(db, pid);
     expect(ev).toMatchObject({ ruleName: "Cost", kind: "fired", delivered: true });
   });
+
+  it("a digest stamps lastFiredAt but never puts the rule in the firing state", async () => {
+    const r = await createAlertRule(
+      db,
+      pid,
+      {
+        name: "Digest",
+        metric: "daily_digest",
+        threshold: 0,
+        channel: "slack",
+        url: "https://hooks.slack.com/x",
+      },
+      KEY,
+    );
+    const now = new Date();
+    await recordAlert(db, r, {
+      kind: "digest",
+      value: 12,
+      message: "📊 digest",
+      delivered: true,
+      now,
+    });
+    const after = await getAlertRule(db, pid, r.id);
+    expect(after?.state).toBe("ok");
+    expect(after?.lastFiredAt?.getTime()).toBe(now.getTime());
+  });
 });
 
 describe("alert evaluation", () => {
@@ -146,5 +174,65 @@ describe("alert evaluation", () => {
     ).toBe("fire");
     expect(decideAlert({ ...base, state: "firing" }, 0.05, now)).toBe("resolve");
     expect(decideAlert({ ...base, state: "firing" }, null, now)).toBe("none");
+  });
+});
+
+describe("cost spike + daily digest", () => {
+  const pt = (traces: number, costUsd: number, errors = 0, p95Ms: number | null = 1000) => ({
+    traces,
+    errors,
+    p50Ms: null,
+    p95Ms,
+    costUsd,
+    tokens: 0,
+  });
+  const spike = { metric: "cost_spike" as const, minTraces: 5 };
+
+  it("compares cost per trace with the baseline's", () => {
+    // normal: $0.10/trace; now: $0.35/trace → 3.5×
+    expect(alertMetricValue(spike, pt(10, 3.5), pt(1000, 100))).toBeCloseTo(3.5);
+    // more traffic at the same cost per trace is not a spike
+    expect(alertMetricValue(spike, pt(500, 50), pt(1000, 100))).toBeCloseTo(1);
+  });
+
+  it("stays quiet without enough data", () => {
+    expect(alertMetricValue(spike, pt(2, 10), pt(1000, 100))).toBeNull(); // too few traces now
+    expect(alertMetricValue(spike, pt(10, 3), pt(0, 0))).toBeNull(); // no history yet
+    expect(alertMetricValue(spike, pt(10, 3), pt(100, 0))).toBeNull(); // history cost nothing
+    expect(alertMetricValue(spike, pt(10, 3))).toBeNull(); // no baseline passed
+  });
+
+  it("sends a digest right away, then once a day", () => {
+    const now = new Date("2026-12-03T09:00:00Z");
+    expect(digestDue({ lastFiredAt: null }, now)).toBe(true);
+    expect(digestDue({ lastFiredAt: new Date("2026-12-03T01:00:00Z") }, now)).toBe(false);
+    expect(digestDue({ lastFiredAt: new Date("2026-12-02T09:00:30Z") }, now)).toBe(true); // 1 check of slack
+  });
+
+  it("writes a readable digest with day-over-day changes", () => {
+    const msg = digestMessage({
+      project: "acme/support",
+      today: pt(120, 6, 12, 2400),
+      yesterday: pt(100, 4, 5, 1800),
+      openIssues: 1,
+      url: "https://app.example.com/overview",
+    });
+    expect(msg.split("\n")).toEqual([
+      "📊 AgentScope daily digest: acme/support",
+      "• 120 traces (+20%)",
+      "• 10.0% errors (was 5.0%)",
+      "• $6.00 spent (+50%)",
+      "• p95 2.4 s (was 1.8 s)",
+      "• 1 open agent issue",
+      "https://app.example.com/overview",
+    ]);
+    expect(
+      digestMessage({
+        project: "p",
+        today: pt(0, 0, 0, null),
+        yesterday: pt(0, 0, 0, null),
+        openIssues: 0,
+      }),
+    ).toContain("• 0 traces\n");
   });
 });

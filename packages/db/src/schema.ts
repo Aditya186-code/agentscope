@@ -171,10 +171,19 @@ export const alertRules = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    /** error_rate (0–1) · cost_usd · p95_ms · traces · score_drop (points, 0–1) · new_issue (event) */
+    /** error_rate (0–1) · cost_usd · p95_ms · traces · cost_spike (× normal cost/trace) · score_drop (points, 0–1) · new_issue (event) · daily_digest (every 24 h) */
     metric: text("metric")
       .notNull()
-      .$type<"error_rate" | "cost_usd" | "p95_ms" | "traces" | "score_drop" | "new_issue">(),
+      .$type<
+        | "error_rate"
+        | "cost_usd"
+        | "p95_ms"
+        | "traces"
+        | "cost_spike"
+        | "score_drop"
+        | "new_issue"
+        | "daily_digest"
+      >(),
     threshold: numeric("threshold", { precision: 18, scale: 6 }).notNull(),
     windowMinutes: integer("window_minutes").notNull().default(15),
     /** Minimum traces in the window before error_rate / p95 rules can fire. */
@@ -202,7 +211,7 @@ export const alertEvents = pgTable(
       .notNull()
       .references(() => alertRules.id, { onDelete: "cascade" }),
     projectId: uuid("project_id").notNull(),
-    kind: text("kind").notNull().$type<"fired" | "resolved" | "test">(),
+    kind: text("kind").notNull().$type<"fired" | "resolved" | "test" | "digest">(),
     value: numeric("value", { precision: 18, scale: 6 }),
     message: text("message").notNull(),
     delivered: boolean("delivered").notNull(),

@@ -1,0 +1,48 @@
+# Handoff: where to pick up (2026-12-03)
+
+## Done and merged (private repo Aditya186-code/agentscope)
+
+| PR  | What                                                                           |
+| --- | ------------------------------------------------------------------------------ |
+| #9  | Sessions (chat view, frustration signals)                                      |
+| #10 | Online scoring (sampled judges, rules → Haiku → Opus cascade)                  |
+| #11 | Read API (`/api/v1/*`, read-scoped keys) + `agentscope mcp` server             |
+| #12 | Prompt version tracking (`/prompts`) + header layout fix                       |
+| #13 | Cost advice ("Spend less" on Overview)                                         |
+| #14 | Batch replay (`/replays`) + settings hydration fix                             |
+| #15 | Virtualized trace tree (10k spans stay fast)                                   |
+| #16 | Provider-key hardening (v2 format, rotation, env mode) + Security docs         |
+| #17 | SDK budget guard (`budget: {maxCostUsd, maxLlmCalls}` → `BudgetExceededError`) |
+
+At #17: `pnpm check` green, e2e 19/19, every page under the 150 KB gz JS budget (settings is the largest at 146 KB).
+
+## Also merged: #18 cost-spike alerts + daily digest
+
+Settings → Alerts has two new rules:
+
+- **Cost per trace above normal by N×** compares the window with the 7 days before it.
+- **Every day: send a digest** posts one message when created, then every 24 h.
+
+There was no migration. See decisions.md.
+
+## Next (from docs/research/post-week-8-roadmap.md)
+
+In priority order:
+
+1. PII redaction (server-side patterns for email, phone, card and keys, on top of the SDK `redactKeys`).
+2. OTel GenAI dialect adapters on ingest, plus pricing for non-Claude models.
+3. Review queues (humans label runs, which feed datasets).
+4. Multi-agent graph view.
+5. Retention / GDPR delete (per project, plus delete by `userId`).
+
+## Things only the user can do
+
+- **CI workflows** are on the local branch `chore/ci-workflows`. To push them, run `gh auth refresh -h github.com -s workflow` first.
+- **Anthropic key**: add one in Settings. Replay, "Why did this fail?", judges and batch replay need it (mock mode is used otherwise).
+- **Deploy**: follow `docs/guide/deploy.md` (not done; outward-facing).
+- **Launch posts**: drafts are in `docs/launch` (not posted).
+
+## Gotchas
+
+- The worker's `tsx watch` sometimes misses changes, and the e2e failures look like "unknown secret format". Fix: stop `pnpm dev` and start it again.
+- Push with the Aditya186-code token (see the memory notes). Never use `--delete-branch`. Never touch `nexum-postgres`.

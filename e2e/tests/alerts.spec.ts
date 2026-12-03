@@ -60,6 +60,21 @@ test("alerts: webhook test message + score-drop alert from two experiments", asy
       timeout: 15_000,
     });
     expect(hits.find((h) => h.kind === "fired")?.text).toContain("eval score drop is 50 pts");
+
+    // Cost spike takes a multiplier; the daily digest needs no threshold.
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "+ Add alert" }).click();
+    await page.locator("#alert-metric").selectOption("cost_spike");
+    await expect(page.locator("#alert-threshold")).toHaveValue("3");
+    await page.locator("#alert-url").fill(hook);
+    await page.getByRole("button", { name: "Add alert" }).click();
+    await expect(page.getByText("Cost per trace spike > 3.0× normal over 15 min")).toBeVisible();
+    await page.getByRole("button", { name: "+ Add alert" }).click();
+    await page.locator("#alert-metric").selectOption("daily_digest");
+    await expect(page.locator("#alert-threshold")).toHaveCount(0);
+    await page.locator("#alert-url").fill(hook);
+    await page.getByRole("button", { name: "Add alert" }).click();
+    await expect(page.getByText("Daily digest", { exact: true })).toBeVisible();
   } finally {
     server.close();
   }
