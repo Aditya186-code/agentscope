@@ -20,21 +20,24 @@ import {
   getAlertRule,
   getDatasetByName,
   getDatasetItem,
+  getExplanation,
   isUniqueViolation,
   KEY_REVOKED_CHANNEL,
   listDatasets,
   recordAlert,
+  requestExplanation,
   revokeApiKey,
   setAlertRuleEnabled,
   setIssueStatus,
   setProviderKey,
   updateDatasetItem,
 } from "@agentscope/db";
+import type { Explanation } from "@agentscope/evals";
 import { cannotReplay } from "@agentscope/replay";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { parseJsonl } from "@/lib/evals";
-import { db, redis, replayQueue, store } from "@/lib/server";
+import { db, explainQueue, redis, replayQueue, store } from "@/lib/server";
 import { getContext, PROJECT_COOKIE } from "@/lib/session";
 
 // Every action re-checks the session and only touches the user's current project.
@@ -376,4 +379,50 @@ export async function setIssueStatusAction(
   const changed = await setIssueStatus(db, ctx.project.projectId, ids.slice(0, 500), status);
   revalidatePath("/issues");
   return { ok: true, changed };
+}
+
+export type ExplanationView =
+  | { status: "none" }
+  | { status: "pending" }
+  | { status: "error"; error: string }
+  | { status: "done"; result: Explanation; model: string | null; costUsd: number | null };
+
+function explanationView(row: Awaited<ReturnType<typeof getExplanation>>): ExplanationView {
+  if (!row) return { status: "none" };
+  if (row.status === "pending") {
+    // A worker that died mid-job leaves it pending forever; let the user retry.
+    if (Date.now() - row.updatedAt.getTime() > 3 * 60_000)
+      return { status: "error", error: "Timed out. Try again." };
+    return { status: "pending" };
+  }
+  if (row.status === "error") return { status: "error", error: row.error ?? "Failed." };
+  return {
+    status: "done",
+    result: row.result as Explanation,
+    model: row.model,
+    costUsd: row.costUsd === null ? null : Number(row.costUsd),
+  };
+}
+
+export async function getExplanationAction(traceId: string): Promise<ExplanationView> {
+  const ctx = await context();
+  return explanationView(await getExplanation(db, ctx.project.projectId, traceId));
+}
+
+/** Queues "why did this fail?" for a trace (a fresh answer when `again`). */
+export async function explainTraceAction(traceId: string, again = false): Promise<ExplanationView> {
+  const ctx = await context();
+  const projectId = ctx.project.projectId;
+  const current = explanationView(await getExplanation(db, projectId, traceId));
+  if (!again && (current.status === "done" || current.status === "pending")) return current;
+  const spans = await store.getTraceSpans(projectId, traceId);
+  if (spans.length === 0) return { status: "error", error: "Trace not found." };
+  const requestId = randomUUID();
+  await requestExplanation(db, projectId, traceId, requestId);
+  try {
+    await explainQueue().enqueue({ projectId, traceId, requestId });
+  } catch {
+    return { status: "error", error: "Couldn't queue it (is Redis running?)." };
+  }
+  return { status: "pending" };
 }

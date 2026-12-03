@@ -5,6 +5,7 @@ import { Redis } from "ioredis";
 export const INGEST_QUEUE = "ingest";
 export const REPLAY_QUEUE = "replay";
 export const EXPERIMENT_QUEUE = "experiments";
+export const EXPLAIN_QUEUE = "explain";
 
 /** An uploaded experiment; the worker computes its summary and saves it. */
 export interface ExperimentJob {
@@ -42,6 +43,29 @@ export function createReplayQueue(redisUrl: string) {
     close: async () => {
       await queue.close();
       connection.disconnect();
+    },
+  };
+}
+
+/** "Why did this fail?": the worker asks Claude (project key) and stores the answer. */
+export interface ExplainJob {
+  projectId: string;
+  traceId: string;
+  /** Matches trace_explanations.request_id; a newer request makes this one's result stale. */
+  requestId: string;
+}
+
+/** Producer for explain jobs (web). One attempt; jobs for the same trace are deduplicated. */
+export function createExplainQueue(redisUrl: string) {
+  const connection = new Redis(redisUrl, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
+  const queue = new Queue<ExplainJob>(EXPLAIN_QUEUE, {
+    connection,
+    defaultJobOptions: { attempts: 1, removeOnComplete: true, removeOnFail: { count: 200 } },
+  });
+  return {
+    queue,
+    enqueue: async (job: ExplainJob) => {
+      await queue.add("explain", job, { jobId: `explain-${job.requestId}` });
     },
   };
 }

@@ -99,6 +99,10 @@ The selected span is kept in the URL as `?span=<id>`, so a link opens the trace 
 
 **+ Dataset (any span):** saves the span's input as a test case and its output as the expected answer (LLM spans: the reply text). Both are editable; text that isn't JSON is stored as a string. Pick a dataset or type a new name.
 
+#### Why did this fail? (`w`)
+
+The **Why did this fail?** button (or `w`, or `?why=1` from an issue page) sends the run to Claude with this project's Anthropic key (Settings → Model provider; it's decrypted only in the worker). It gets the span tree with prompts, tool inputs/outputs and errors (capped at ~80 KB) and must answer through a structured tool call: a one-line summary, the **culprit step** (the root cause, not where the error surfaced), the cause, a confidence and a **suggested fix**. If the fix is a prompt, model or max_tokens change on an LLM step, **Replay with this fix** opens the replay dialog on that step already filled in. Answers are stored per trace (`Ask again` for a fresh one) and show their model and cost.
+
 ### Compare (`/compare?a=<original>&b=<replay>`)
 
 Opened automatically after starting a replay, or via **Compare with original →** on a replay trace. Two columns: the original from the replayed step onward, and the replay. Each step shows its type, model or tool name, text output (tool calls as `→ name(args)`), tokens, cost and duration; the replay column header shows deltas (red = more, green = less). Replayed tool steps are marked **recorded result** or **not in original run**. Status at the top: Running…, Completed, Diverged, Hit turn limit or Failed (with the reason). The page refreshes every 1.5 s until the replay finishes.

@@ -13,6 +13,7 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 - `evals/src/` — pure: `scorers.ts` (`runScorer`, `scorerName`, judge prompt/parse), `json-schema.ts` (`validateJsonSchema`), `experiment.ts` (`runExperiment`, `summarize`, `compareExperiments`, `resultKey`).
 - `db/src/evals.ts` — datasets/items/experiments CRUD (`createDataset`, `listDatasets`, `addDatasetItems`, `getDatasetItem`, `toJsonl`, `saveExperiment`, `getExperiment`, `listExperiments`…), all take `projectId`.
 - `evals/src/ci.ts` — `parseFailOn`, `checkFailOn`, `markdownSummary`, `COMMENT_MARKER`.
+- `evals/src/explain.ts` — "why did this fail": `traceTranscript`, `explainRequest` (forced `report_cause` tool), `parseExplanation` (drops made-up span ids). DB: `db/src/explanations.ts` (`requestExplanation`/`saveExplanation`/`getExplanation`, latest request wins). Worker: `worker/src/explain.ts` `runExplainJob` on queue `explain`. UI: `traces/[traceId]/why-panel.tsx` (lazy).
 - `cli/` — `agentscope` bin (`bin/agentscope.mjs` → tsx → `src/main.ts`); logic in `src/run.ts` `runEval(opts, deps)` (injected fetch/import/fs, tested), `src/api.ts` ingest client. Action: `.github/actions/eval`; CI: `.github/workflows/ci.yml`.
 - `db/src/alerts.ts` — alert rules/events CRUD, pure `alertMetricValue`, `decideAlert`, `alertMessage`, `deliverAlert` (Slack/webhook, never throws), `ALERT_METRICS`.
 - `sdk-ts/src/mcp.ts` — `wrapMcpClient` (callTool → tool span). Python SDK: `sdk-python/` (stdlib only; `python3 -m unittest discover -s tests`).

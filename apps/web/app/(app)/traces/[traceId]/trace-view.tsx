@@ -17,6 +17,10 @@ const AddToDatasetDialog = dynamic(
 const ReplayDialog = dynamic(() => import("./replay-dialog").then((m) => m.ReplayDialog), {
   ssr: false,
 });
+const WhyPanel = dynamic(() => import("./why-panel").then((m) => m.WhyPanel), { ssr: false });
+
+/** A suggested fix to open in the replay dialog (from "Why did this fail?"). */
+type Fix = { replaySpanId: string; system?: string; model?: string; maxTokens?: number };
 
 export interface ViewSpan {
   id: string;
@@ -74,6 +78,7 @@ export function TraceView({
   initialSpanId,
   replayOf,
   issues = [],
+  initialWhy = false,
 }: {
   traceId: string;
   spans: ViewSpan[];
@@ -82,8 +87,12 @@ export function TraceView({
   replayOf?: string | null;
   /** Agent Issues detected in this trace. */
   issues?: { id: string; title: string; label: string }[];
+  /** Open "Why did this fail?" right away (?why=1, from an issue page). */
+  initialWhy?: boolean;
 }) {
   const router = useRouter();
+  const [why, setWhy] = useState(initialWhy);
+  const [fix, setFix] = useState<Fix | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
   // Build the tree once. Spans whose parent is missing become roots.
@@ -168,7 +177,8 @@ export function TraceView({
         if (!collapsed.has(selectedId) && rows[i]?.hasChildren) toggle(selectedId);
       } else if (e.key === "ArrowRight" || e.key === "l") {
         if (collapsed.has(selectedId)) toggle(selectedId);
-      } else if (e.key === "Escape") router.push("/traces");
+      } else if (e.key === "w") setWhy((v) => !v);
+      else if (e.key === "Escape") router.push("/traces");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -212,6 +222,14 @@ export function TraceView({
         <Stat k="tokens" v={fmtTokens(totals.tokens)} />
         <Stat k="cost" v={fmtCost(totals.cost)} />
         {root?.userId && <Stat k="user" v={root.userId} />}
+        <button
+          type="button"
+          onClick={() => setWhy((v) => !v)}
+          className="h-6 px-2 rounded-md border border-line hover:border-accent hover:text-accent text-[12px]"
+          title="Claude reads the run and points at the step that went wrong (w)"
+        >
+          {totals.errors > 0 || issues.length > 0 ? "Why did this fail?" : "Explain this run"}
+        </button>
         {issues.map((i) => (
           <Link
             key={i.id}
@@ -237,6 +255,19 @@ export function TraceView({
           {traceId}
         </span>
       </div>
+
+      {why && (
+        <WhyPanel
+          traceId={traceId}
+          spanName={(id) => spans.find((s) => s.id === id)?.name ?? null}
+          onSelect={setSelectedId}
+          onReplay={(f) => {
+            setSelectedId(f.replaySpanId);
+            setFix(f);
+          }}
+          onClose={() => setWhy(false)}
+        />
+      )}
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
         {/* Span tree + waterfall */}
@@ -319,7 +350,14 @@ export function TraceView({
         </div>
 
         {/* Inspector */}
-        {selected && <Inspector traceId={traceId} span={selected} />}
+        {selected && (
+          <Inspector
+            traceId={traceId}
+            span={selected}
+            fix={fix?.replaySpanId === selected.id ? fix : null}
+            onFixUsed={() => setFix(null)}
+          />
+        )}
       </div>
     </div>
   );
@@ -335,7 +373,18 @@ function Stat({ k, v }: { k: string; v: string }) {
 
 const payloadCache = new Map<string, Payload>();
 
-function Inspector({ traceId, span }: { traceId: string; span: ViewSpan }) {
+function Inspector({
+  traceId,
+  span,
+  fix,
+  onFixUsed,
+}: {
+  traceId: string;
+  span: ViewSpan;
+  /** A suggested fix for this span: opens the replay dialog pre-filled. */
+  fix: Fix | null;
+  onFixUsed: () => void;
+}) {
   const key = `${traceId}/${span.id}`;
   const [payload, setPayload] = useState<Payload | null>(payloadCache.get(key) ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -415,12 +464,16 @@ function Inspector({ traceId, span }: { traceId: string; span: ViewSpan }) {
             onClose={() => setAdding(false)}
           />
         )}
-        {replaying && payload && (
+        {(replaying || fix) && payload && (
           <ReplayDialog
             traceId={traceId}
             spanId={span.id}
             input={payload.input}
-            onClose={() => setReplaying(false)}
+            initial={fix ?? undefined}
+            onClose={() => {
+              setReplaying(false);
+              onFixUsed();
+            }}
           />
         )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12px]">

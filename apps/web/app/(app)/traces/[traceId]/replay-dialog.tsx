@@ -24,11 +24,14 @@ export function ReplayDialog({
   traceId,
   spanId,
   input,
+  initial,
   onClose,
 }: {
   traceId: string;
   spanId: string;
   input: unknown;
+  /** Pre-filled edits (a suggested fix); the original stays the baseline for "changed". */
+  initial?: { system?: string; model?: string; maxTokens?: number };
   onClose: () => void;
 }) {
   const router = useRouter();
@@ -38,9 +41,11 @@ export function ReplayDialog({
     model: String(req.model ?? ""),
     maxTokens: Number(req.max_tokens) || undefined,
   };
-  const [system, setSystem] = useState(original.system);
-  const [model, setModel] = useState(original.model);
-  const [maxTokens, setMaxTokens] = useState(original.maxTokens ? String(original.maxTokens) : "");
+  const [system, setSystem] = useState(initial?.system ?? original.system);
+  const [model, setModel] = useState(initial?.model ?? original.model);
+  const [maxTokens, setMaxTokens] = useState(
+    String(initial?.maxTokens ?? original.maxTokens ?? ""),
+  );
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const area = useRef<HTMLTextAreaElement>(null);

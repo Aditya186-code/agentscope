@@ -251,6 +251,26 @@ export const issueTraces = pgTable(
   ],
 );
 
+/** "Why did this fail?" results, one per trace (latest request wins). */
+export const traceExplanations = pgTable(
+  "trace_explanations",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    traceId: text("trace_id").notNull(),
+    status: text("status").notNull().$type<"pending" | "done" | "error">(),
+    /** Explanation (see packages/evals explain.ts) when done. */
+    result: jsonb("result"),
+    error: text("error"),
+    model: text("model"),
+    costUsd: numeric("cost_usd", { precision: 14, scale: 8 }),
+    requestId: text("request_id").notNull(),
+    updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.traceId] })],
+);
+
 /**
  * One row per span. start and end events are merged into the same row (upsert),
  * so most columns are nullable: an end event can arrive before its start event.
