@@ -14,7 +14,7 @@ import {
 } from "@agentscope/db";
 import type { Metadata } from "next";
 import { fmtAgo } from "@/lib/format";
-import { db, store } from "@/lib/server";
+import { db, traceFacets } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { setRedactPiiAction } from "../actions";
 import { AlertsPanel } from "./alerts-panel";
@@ -35,7 +35,7 @@ export default async function SettingsPage() {
       listAlertRules(db, project.projectId),
       listAlertEvents(db, project.projectId, 8),
       customPrices(db, project.projectId),
-      store.getTraceFacets(project.projectId),
+      traceFacets(project.projectId),
       listScoreRules(db, project.projectId),
       projectRedactsPii(db, project.projectId),
     ]);

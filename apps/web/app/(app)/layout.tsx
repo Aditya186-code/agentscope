@@ -1,5 +1,6 @@
 import { countOpenIssues } from "@agentscope/db";
 import Link from "next/link";
+import { Suspense } from "react";
 import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { ThemeToggle } from "../theme-toggle";
@@ -10,7 +11,6 @@ import { UserMenu } from "./user-menu";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, project, projects } = await requireContext();
-  const openIssues = await countOpenIssues(db, project.projectId).catch(() => 0);
   const slim = (p: typeof project) => ({
     projectId: p.projectId,
     projectName: p.projectName,
@@ -28,7 +28,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </Link>
         <span className="text-faint">/</span>
         <ProjectSwitcher current={slim(project)} projects={projects.map(slim)} />
-        <Nav openIssues={openIssues} />
+        <Nav
+          issuesBadge={
+            // Streams in after the page: the count never delays navigation.
+            <Suspense fallback={null}>
+              <IssuesBadge projectId={project.projectId} />
+            </Suspense>
+          }
+        />
         <span className="ml-auto" />
         <PaletteButton />
         <ThemeToggle className="ml-1" />
@@ -37,5 +44,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <main className="flex-1 min-h-0 flex flex-col">{children}</main>
       <PaletteHost projects={projects.map(slim)} currentProjectId={project.projectId} />
     </>
+  );
+}
+
+async function IssuesBadge({ projectId }: { projectId: string }) {
+  const n = await countOpenIssues(db, projectId).catch(() => 0);
+  if (n <= 0) return null;
+  return (
+    <span className="ml-1.5 px-1.5 rounded-full bg-error-soft text-error text-[11px] font-medium tabular">
+      {n > 99 ? "99+" : n}
+    </span>
   );
 }

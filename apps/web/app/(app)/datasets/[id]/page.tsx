@@ -19,12 +19,12 @@ export default async function DatasetPage({ params }: { params: Promise<{ id: st
   const { project } = await requireContext();
   const pid = project.projectId;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const dataset = await getDataset(db, pid, id);
-  if (!dataset) notFound();
-  const [items, exps] = await Promise.all([
+  const [dataset, items, exps] = await Promise.all([
+    getDataset(db, pid, id),
     listDatasetItems(db, pid, id),
     listExperiments(db, pid, { datasetId: id, limit: 20 }),
   ]);
+  if (!dataset) notFound();
   const now = Date.now();
 
   return (

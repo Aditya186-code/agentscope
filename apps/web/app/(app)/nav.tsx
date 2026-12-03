@@ -15,7 +15,8 @@ const LINKS = [
   { href: "/settings", label: "Settings" },
 ];
 
-export function Nav({ openIssues = 0 }: { openIssues?: number }) {
+/** `issuesBadge`: server-rendered open-issue count, streamed in a Suspense boundary. */
+export function Nav({ issuesBadge }: { issuesBadge?: React.ReactNode }) {
   const path = usePathname();
   return (
     <nav className="ml-2 flex gap-0.5 min-w-0 overflow-x-auto [scrollbar-width:none]">
@@ -29,11 +30,7 @@ export function Nav({ openIssues = 0 }: { openIssues?: number }) {
             aria-current={active ? "page" : undefined}
           >
             {l.label}
-            {l.href === "/issues" && openIssues > 0 && (
-              <span className="ml-1.5 px-1.5 rounded-full bg-error-soft text-error text-[11px] font-medium tabular">
-                {openIssues > 99 ? "99+" : openIssues}
-              </span>
-            )}
+            {l.href === "/issues" && issuesBadge}
           </Link>
         );
       })}

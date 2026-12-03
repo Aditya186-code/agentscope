@@ -218,6 +218,36 @@ export class ClickHouseSpanStore implements SpanStore {
       : null;
   }
 
+  async getSpans(
+    projectId: string,
+    refs: { traceId: string; spanId: string }[],
+  ): Promise<SpanRow[]> {
+    if (refs.length === 0) return [];
+    const list = refs.slice(0, 1000);
+    const rs = await this.ch.query({
+      query: `SELECT trace_id AS t, ${SPAN_COLUMNS}, anyLast(input) AS input, anyLast(output) AS output
+        FROM spans
+        WHERE project_id = {projectId:String}
+          AND trace_id IN {traceIds:Array(String)} AND span_id IN {spanIds:Array(String)}
+          AND (trace_id, span_id) IN (SELECT arrayJoin(arrayZip({traceIds:Array(String)}, {spanIds:Array(String)})))
+        GROUP BY trace_id, span_id`,
+      query_params: {
+        projectId,
+        traceIds: list.map((r) => r.traceId),
+        spanIds: list.map((r) => r.spanId),
+      },
+      format: "JSONEachRow",
+    });
+    return (await rs.json<Omit<ChSpan, "trace_id"> & { t: string }>()).map((r) => {
+      const row = { ...r, trace_id: r.t };
+      return {
+        ...toSummary(projectId, row),
+        input: parse(r.input ?? null),
+        output: parse(r.output ?? null),
+      };
+    });
+  }
+
   /**
    * Two phases, so a page costs ~the same at 1M spans as at 1k:
    * 1. Find the page's trace ids. Filters on root-span fields (name, user, tag,

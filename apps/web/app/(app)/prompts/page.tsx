@@ -24,14 +24,16 @@ export default async function PromptsPage({
     since: new Date(Date.now() - RANGES[range] * 86_400_000),
     limit: 30,
   });
-  // Prompt text (latest call) + quality per version. ≤ 30 versions, run in parallel.
+  // Prompt text (latest call, all versions in one query) + quality per version.
+  const samples = store.getSpans(
+    pid,
+    versions.map((v) => ({ traceId: v.sampleTraceId, spanId: v.sampleSpanId })),
+  );
   const details = await Promise.all(
     versions.map(async (v) => {
-      const [span, traceIds] = await Promise.all([
-        store.getSpan(pid, v.sampleTraceId, v.sampleSpanId),
-        store.promptVersionTraceIds(pid, v.version, 500),
-      ]);
-      const q = await traceQuality(db, pid, traceIds);
+      const traceIds = await store.promptVersionTraceIds(pid, v.version, 500);
+      const [q, spans] = await Promise.all([traceQuality(db, pid, traceIds), samples]);
+      const span = spans.find((s) => s.id === v.sampleSpanId && s.traceId === v.sampleTraceId);
       return { system: systemText(span?.input), tools: toolNames(span?.input), ...q };
     }),
   );

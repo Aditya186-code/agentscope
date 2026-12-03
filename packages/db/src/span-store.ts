@@ -160,6 +160,8 @@ export interface SpanStore {
   promptVersionTraceIds(projectId: string, version: string, limit?: number): Promise<string[]>;
   getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]>;
   getSpan(projectId: string, traceId: string, spanId: string): Promise<SpanRow | null>;
+  /** Several spans with payloads in one query (e.g. every root of a session). Unknown refs are skipped. */
+  getSpans(projectId: string, refs: { traceId: string; spanId: string }[]): Promise<SpanRow[]>;
   getOverview(projectId: string, opts: OverviewOptions): Promise<Overview>;
 }
 
@@ -562,5 +564,22 @@ export class PostgresSpanStore implements SpanStore {
       .where(and(eq(spans.projectId, projectId), eq(spans.traceId, traceId), eq(spans.id, spanId)))
       .limit(1);
     return row ?? null;
+  }
+
+  async getSpans(
+    projectId: string,
+    refs: { traceId: string; spanId: string }[],
+  ): Promise<SpanRow[]> {
+    if (refs.length === 0) return [];
+    const pairs = sql.join(
+      refs.slice(0, 1000).map((r) => sql`(${r.traceId}, ${r.spanId})`),
+      sql`, `,
+    );
+    return this.db
+      .select()
+      .from(spans)
+      .where(
+        and(eq(spans.projectId, projectId), sql`(${spans.traceId}, ${spans.id}) in (${pairs})`),
+      );
   }
 }

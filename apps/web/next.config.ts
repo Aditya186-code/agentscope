@@ -17,6 +17,11 @@ const config: NextConfig = {
   ],
   poweredByHeader: false,
   output: "standalone",
+  experimental: {
+    // Keep visited dynamic pages in the client router cache for 30 s, so going back and
+    // forth between pages is instant. Server actions and router.refresh() still refetch.
+    staleTimes: { dynamic: 30 },
+  },
 };
 
 export default config;

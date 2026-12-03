@@ -14,12 +14,15 @@ const traceHref = (traceId: string, spanId: string) =>
 export default async function IssuePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { project } = await requireContext();
-  const issue = await getIssue(db, project.projectId, id);
-  if (!issue) notFound();
-  const [traces, days] = await Promise.all([
-    listIssueTraces(db, issue.id, 50),
-    issueDailyCounts(db, issue.id, 14),
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  // One round trip: the per-issue queries run alongside the (project-scoped) lookup and
+  // are discarded if the issue isn't in this project.
+  const [issue, traces, days] = await Promise.all([
+    getIssue(db, project.projectId, id),
+    listIssueTraces(db, id, 50),
+    issueDailyCounts(db, id, 14),
   ]);
+  if (!issue) notFound();
   const kind = ISSUE_KINDS[issue.kind];
   const max = Math.max(1, ...days.map((d) => d.n));
   const now = Date.now();
