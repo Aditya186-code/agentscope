@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fmtCost, fmtDuration, fmtTokens } from "@/lib/format";
+import { queueReviewAction } from "../../actions";
 
 const INSPECTOR_BTN =
   "h-7 px-2.5 rounded-md border border-line hover:border-accent hover:text-accent text-[12px] font-medium";
@@ -84,6 +85,7 @@ export function TraceView({
   replayOf,
   issues = [],
   scores = [],
+  review = null,
   initialWhy = false,
 }: {
   traceId: string;
@@ -95,6 +97,12 @@ export function TraceView({
   issues?: { id: string; title: string; label: string }[];
   /** Online scoring results (0–1). */
   scores?: { rule: string; score: number; reason: string | null; judgedBy: string }[];
+  /** This run in the review queue: pending, or the verdict it got. */
+  review?: {
+    status: "pending" | "done";
+    verdict: "good" | "bad" | null;
+    note: string | null;
+  } | null;
   /** Open "Why did this fail?" right away (?why=1, from an issue page). */
   initialWhy?: boolean;
 }) {
@@ -309,6 +317,7 @@ export function TraceView({
             {s.rule} {Math.round(s.score * 100)}%
           </span>
         ))}
+        <ReviewChip traceId={traceId} review={review} />
         {replayOf && (
           <Link
             href={`/compare?a=${encodeURIComponent(replayOf)}&b=${encodeURIComponent(traceId)}`}
@@ -747,5 +756,52 @@ function ErrorBox({ message }: { message: string }) {
         </details>
       )}
     </div>
+  );
+}
+
+/** "Review later" → queued; reviewed runs show their verdict. */
+function ReviewChip({
+  traceId,
+  review,
+}: {
+  traceId: string;
+  review: {
+    status: "pending" | "done";
+    verdict: "good" | "bad" | null;
+    note: string | null;
+  } | null;
+}) {
+  const [queued, setQueued] = useState(review?.status === "pending");
+  const [busy, setBusy] = useState(false);
+  if (review?.status === "done")
+    return (
+      <Link
+        href="/review"
+        title={review.note ?? undefined}
+        className={`text-[11px] px-2 py-0.5 rounded-full border ${review.verdict === "good" ? "border-ok text-ok" : "border-error text-error"}`}
+      >
+        Reviewed: {review.verdict}
+      </Link>
+    );
+  if (queued)
+    return (
+      <Link href="/review" className="text-[12px] text-muted hover:text-accent">
+        In review queue →
+      </Link>
+    );
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      className="text-[12px] text-muted hover:text-accent"
+      onClick={async () => {
+        setBusy(true);
+        const res = await queueReviewAction(traceId).catch(() => ({ ok: false }));
+        setBusy(false);
+        if (res.ok) setQueued(true);
+      }}
+    >
+      Review later
+    </button>
   );
 }
