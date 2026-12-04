@@ -58,6 +58,12 @@ import { pickRuns } from "@/lib/replay-batches";
 import { pickForReview, REVIEW_SOURCES, type ReviewSource, rootRun } from "@/lib/reviews";
 import { db, explainQueue, redis, replayQueue, store } from "@/lib/server";
 import { getContext, PROJECT_COOKIE } from "@/lib/session";
+import {
+  parseSessionOrder,
+  parseSessionView,
+  SESSION_ORDER_COOKIE,
+  SESSION_VIEW_COOKIE,
+} from "@/lib/sessions";
 
 // Every action re-checks the session and only touches the user's current project.
 
@@ -90,6 +96,17 @@ export async function setEnvAction(form: FormData) {
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
   });
+}
+
+/** Session page: Chat/List view and turn order (cookies, so the server renders them). */
+export async function setSessionPrefAction(form: FormData) {
+  await context();
+  const jar = await cookies();
+  const opts = { sameSite: "lax" as const, path: "/", maxAge: 60 * 60 * 24 * 365 };
+  const view = form.get("view");
+  if (view != null) jar.set(SESSION_VIEW_COOKIE, parseSessionView(view), opts);
+  const order = form.get("order");
+  if (order != null) jar.set(SESSION_ORDER_COOKIE, parseSessionOrder(order), opts);
 }
 
 export type CreateKeyResult =

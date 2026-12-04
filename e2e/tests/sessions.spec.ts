@@ -53,9 +53,26 @@ test("runs sharing a session id read as one conversation with pushback flagged",
 
   await page.getByText("Where is my order 4471?").click();
   await page.waitForURL(`**/sessions/${sessionId}`);
-  await expect(page.getByText("3 turns")).toBeVisible();
+  await expect(page.getByText("Turns 3")).toBeVisible();
   await expect(page.getByText("1 frustrated")).toBeVisible();
   await expect(page.getByText("pushback")).toBeVisible();
+  await expect(page.getByText("Friday.")).toBeVisible();
+
+  // List view and newest-first are remembered across reloads.
+  await page.getByRole("button", { name: "List", exact: true }).click();
+  await expect(page.getByRole("button", { name: "List", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("th", { hasText: "User said" })).toBeVisible();
+  await page.getByRole("button", { name: "Newest first" }).click();
+  await expect(page.getByRole("button", { name: "Newest first" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.reload();
+  await expect(page.locator("tbody tr").first().locator("td").first()).toHaveText("3");
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
   await expect(page.getByText("Friday.")).toBeVisible();
 
   await page.getByRole("link", { name: "As trace list" }).click();

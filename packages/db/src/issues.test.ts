@@ -5,6 +5,7 @@ import { type DetectSpan, detectIssues, normalizeMessage } from "./issue-detect.
 import {
   getIssue,
   issueDailyCounts,
+  issueDailyCountsMany,
   issuesForTrace,
   listIssues,
   listIssueTraces,
@@ -184,5 +185,9 @@ describe("issue grouping", () => {
     const days = await issueDailyCounts(db, a.issue.id, 14, at(60_000));
     expect(days).toHaveLength(14);
     expect(days.at(-1)).toEqual({ day: "2026-12-02", n: 3 });
+    const many = await issueDailyCountsMany(db, [a.issue.id, crypto.randomUUID()], 14, at(60_000));
+    expect(many.get(a.issue.id)?.at(-1)).toEqual({ day: "2026-12-02", n: 3 });
+    expect(many.size).toBe(2);
+    expect([...many.values()][1]?.every((d) => d.n === 0)).toBe(true);
   });
 });
