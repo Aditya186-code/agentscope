@@ -2,7 +2,7 @@
 
 Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
 
-**Current focus:** components (skills, sub-agents, MCP, tools) → Claude Code team view → fix loop (`docs/design/next-features.md`). Done before: UI redesign (`docs/design/redesign.md`), phases 1 (foundation), 1b (Production/Evals switch) 2 (Home + charts), 3 (Trace page) and 4 (Traces list: query bar, saved views, failed-step count) 5 (Issues + Sessions) and 6 (Experiments auto-baseline + verdict, Review fix, Datasets/Prompts/Replays headers) and 7 (Settings tabs < 150 KB, mobile pass, audit) done. Redesign complete. Before that: research-backed features (`docs/research/post-week-8-roadmap.md`). Day logs: `docs/log/`
+**Current focus:** fix loop (components and Claude Code team view done) (`docs/design/next-features.md`). Done before: UI redesign (`docs/design/redesign.md`), phases 1 (foundation), 1b (Production/Evals switch) 2 (Home + charts), 3 (Trace page) and 4 (Traces list: query bar, saved views, failed-step count) 5 (Issues + Sessions) and 6 (Experiments auto-baseline + verdict, Review fix, Datasets/Prompts/Replays headers) and 7 (Settings tabs < 150 KB, mobile pass, audit) done. Redesign complete. Before that: research-backed features (`docs/research/post-week-8-roadmap.md`). Day logs: `docs/log/`
 
 ---
 
@@ -109,7 +109,7 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 ## Next: integrations + fix loop (`docs/design/next-features.md`)
 
 - [x] Components: `component` span column (`skill:`/`agent:`/`mcp:`/`tool:`), Tools page, `component:` filter, Home card, failure-rate alert
-- [ ] Claude Code team view: developer (email) + repo per run, `/claude-code` page (spend, developers, repos, permission waits, components)
+- [x] Claude Code team view: developer (email) + repo per run, `/claude-code` page (spend, developers, repos, permission waits, components)
 - [ ] Fix loop: test the suggested fix in one click, Ship panel (regression dataset + fix record), MCP `list_fixes`/`get_fix` + skill applies it in the repo
 
 ## Later (month 3+)

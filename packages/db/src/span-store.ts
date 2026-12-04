@@ -185,6 +185,114 @@ export interface ComponentOptions extends RangeOptions {
   rootName?: string;
 }
 
+/** Root span name of a Claude Code / Agent SDK prompt. */
+export const CLAUDE_CODE_ROOT = "claude_code.interaction";
+
+/** Runs (prompts) grouped one way: all, by developer, by repo or by UTC day. */
+export interface CodingGroup {
+  key: string;
+  prompts: number;
+  sessions: number;
+  developers: number;
+  costUsd: number;
+  tokens: number;
+  /** Prompts where a tool call failed. */
+  failed: number;
+  lastAt: Date | null;
+}
+
+/** The Claude Code page: who uses it, where, what it costs, what slows it down. */
+export interface CodingUsage {
+  totals: CodingGroup;
+  /** Key = user (email when Claude Code sends one). Most spend first. */
+  byUser: CodingGroup[];
+  /** Key = `owner/name` (from the `repo:` tag). Most spend first. */
+  byRepo: CodingGroup[];
+  /** Key = `YYYY-MM-DD`, oldest first; days without prompts are missing. */
+  daily: CodingGroup[];
+  /** Permission prompts (`claude_code.tool.blocked_on_user`). */
+  waits: { count: number; totalMs: number; rejected: number };
+  /** LLM calls by model, most spend first. */
+  models: { model: string; calls: number; costUsd: number }[];
+}
+
+export interface CodingOptions extends RangeOptions {
+  /** Default `claude_code.interaction`. */
+  rootName?: string;
+}
+
+type CodingRow = {
+  g: string;
+  k: string;
+  prompts: number | string;
+  sessions: number | string;
+  devs: number | string;
+  cost: number | string | null;
+  tokens: number | string | null;
+  failed: number | string;
+  last_at: string | Date | null;
+};
+type CodingSpanRow = {
+  g: string;
+  k: string;
+  n: number | string;
+  v: number | string | null;
+  x: number | string;
+};
+
+/**
+ * Both stores: the UNION rows of the two coding queries → CodingUsage. Group rows have
+ * `g` = all / user / repo / day; span rows `g` = wait / model.
+ */
+export function codingUsage(
+  groups: CodingRow[],
+  spanRows: CodingSpanRow[],
+  parseDate: (v: string | Date | null) => Date | null,
+): CodingUsage {
+  const group = (r: CodingRow): CodingGroup => ({
+    key: r.k,
+    prompts: Number(r.prompts),
+    sessions: Number(r.sessions),
+    developers: Number(r.devs),
+    costUsd: Number(r.cost ?? 0),
+    tokens: Number(r.tokens ?? 0),
+    failed: Number(r.failed),
+    lastAt: parseDate(r.last_at),
+  });
+  const of = (g: string) => groups.filter((r) => r.g === g).map(group);
+  const bySpend = (a: CodingGroup, b: CodingGroup) =>
+    b.costUsd - a.costUsd || b.prompts - a.prompts || a.key.localeCompare(b.key);
+  const all = of("all")[0];
+  const wait = spanRows.find((r) => r.g === "wait");
+  return {
+    totals:
+      all && all.prompts > 0
+        ? all
+        : {
+            key: "",
+            prompts: 0,
+            sessions: 0,
+            developers: 0,
+            costUsd: 0,
+            tokens: 0,
+            failed: 0,
+            lastAt: null,
+          },
+    byUser: of("user").sort(bySpend),
+    byRepo: of("repo").sort(bySpend),
+    daily: of("day").sort((a, b) => a.key.localeCompare(b.key)),
+    waits: {
+      count: Number(wait?.n ?? 0),
+      totalMs: Math.round(Number(wait?.v ?? 0)),
+      rejected: Number(wait?.x ?? 0),
+    },
+    models: spanRows
+      .filter((r) => r.g === "model")
+      .map((r) => ({ model: r.k, calls: Number(r.n), costUsd: Number(r.v ?? 0) }))
+      .sort((a, b) => b.costUsd - a.costUsd || b.calls - a.calls),
+  };
+}
+
 /** Calls and failures of one component on one day (UTC). */
 export interface ComponentDay {
   component: string;
@@ -279,6 +387,8 @@ export interface SpanStore {
   topTracesByCost(projectId: string, opts: RangeOptions): Promise<CostlyTrace[]>;
   /** Components sorted by failures, then calls (max 200). */
   getComponents(projectId: string, opts: ComponentOptions): Promise<ComponentRow[]>;
+  /** Claude Code / Agent SDK usage: totals, per developer, per repo, per day, waits, models. */
+  getCodingUsage(projectId: string, opts: CodingOptions): Promise<CodingUsage>;
   /** Daily calls/failures for these components (max 50), for sparklines. */
   getComponentDays(
     projectId: string,
@@ -812,6 +922,54 @@ export class PostgresSpanStore implements SpanStore {
       lastError: r.last_error,
       lastErrorTraceId: r.last_error_trace,
     }));
+  }
+
+  async getCodingUsage(projectId: string, opts: CodingOptions): Promise<CodingUsage> {
+    const root = opts.rootName ?? CLAUDE_CODE_ROOT;
+    const window = sql`r.start_time >= ${opts.since.toISOString()}::timestamptz and ${
+      opts.until ? sql`r.start_time < ${opts.until.toISOString()}::timestamptz` : sql`true`
+    }`;
+    const runs = sql`
+      select r.trace_id, r.session_id, coalesce(r.user_id, '(unknown)') as user_id,
+        coalesce((select substr(t, 6) from unnest(r.tags) t where t like 'repo:%' limit 1), '') as repo,
+        to_char(date_trunc('day', r.start_time at time zone 'UTC'), 'YYYY-MM-DD') as day,
+        r.start_time, a.cost, a.tokens, a.failed
+      from spans r
+      cross join lateral (
+        select coalesce(sum(s.cost_usd), 0) as cost,
+          coalesce(sum(coalesce(s.prompt_tokens, 0) + coalesce(s.completion_tokens, 0)
+            + coalesce(s.cache_read_tokens, 0) + coalesce(s.cache_write_tokens, 0)), 0) as tokens,
+          coalesce(bool_or(s.status = 'error'), false) as failed
+        from spans s where s.project_id = r.project_id and s.trace_id = r.trace_id
+      ) a
+      where r.project_id = ${projectId} and r.parent_id is null and r.name = ${root}
+        and ${window} and ${envSql(opts.env)}`;
+    const agg = sql`count(*)::int as prompts, count(distinct session_id)::int as sessions,
+      count(distinct user_id)::int as devs, coalesce(sum(cost), 0) as cost,
+      coalesce(sum(tokens), 0)::bigint as tokens, count(*) filter (where failed)::int as failed,
+      max(start_time) as last_at`;
+    const inRuns = sql`join spans r on r.project_id = s.project_id and r.trace_id = s.trace_id
+      and r.parent_id is null and r.name = ${root} and ${window} and ${envSql(opts.env)}`;
+    const [groups, spanRows] = await Promise.all([
+      this.db.execute<CodingRow>(sql`
+        with runs as (${runs})
+        select 'all' as g, '' as k, ${agg} from runs
+        union all select 'user', user_id, ${agg} from runs group by user_id
+        union all select 'repo', repo, ${agg} from runs where repo <> '' group by repo
+        union all select 'day', day, ${agg} from runs group by day`),
+      this.db.execute<CodingSpanRow>(sql`
+        select 'wait' as g, '' as k, count(*)::int as n,
+          coalesce(sum(extract(epoch from (s.end_time - s.start_time)) * 1000), 0) as v,
+          count(*) filter (where s.attributes->>'decision' = 'reject')::int as x
+        from spans s ${inRuns}
+        where s.project_id = ${projectId} and s.name = 'claude_code.tool.blocked_on_user'
+        union all
+        select 'model', s.model, count(*)::int, coalesce(sum(s.cost_usd), 0), 0
+        from spans s ${inRuns}
+        where s.project_id = ${projectId} and s.type = 'llm' and s.model is not null
+        group by s.model`),
+    ]);
+    return codingUsage([...groups], [...spanRows], (v) => (v ? new Date(v) : null));
   }
 
   async getComponentDays(

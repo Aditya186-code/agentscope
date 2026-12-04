@@ -20,6 +20,7 @@ import {
   IconSessions,
   IconSettings,
   IconSidebar,
+  IconTerminal,
   IconTools,
   IconTraces,
   IconX,
@@ -44,6 +45,7 @@ const GROUPS: { label?: string; items: Item[] }[] = [
       { href: "/sessions", label: "Sessions", icon: IconSessions },
       { href: "/issues", label: "Issues", icon: IconIssues },
       { href: "/tools", label: "Tools & skills", icon: IconTools },
+      { href: "/claude-code", label: "Claude Code", icon: IconTerminal },
     ],
   },
   {

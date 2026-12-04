@@ -29,6 +29,20 @@ By default, Claude Code sends timing, tokens and tool names, but no content. Tur
 
 If nothing arrives, set `CLAUDE_CODE_OTEL_DIAG_STDERR=1` to see exporter errors.
 
+### Team view (`/claude-code`)
+
+Once your team's Claude Code sends traces, the **Claude Code** page shows spend, prompts, developers, failed tool calls and time spent waiting on permission prompts, each compared with the previous window (24h / 7d / 30d). Below that: spend per day, a table per developer and per repo (a row opens those runs), the skills, sub-agents and MCP servers used, and spend by model.
+
+Three extra variables make it more useful. The page tells you which ones are missing:
+
+| Variable                                              | Adds                                                                                                |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `OTEL_RESOURCE_ATTRIBUTES=user.email=you@company.com` | names the developer (Claude Code already sends `user.email` when you sign in with an account)       |
+| `OTEL_METRICS_INCLUDE_REPOSITORY=1`                   | the git repo of each run (`repo:<owner/name>` tag). Or set `OTEL_RESOURCE_ATTRIBUTES=repo=acme/api` |
+| `OTEL_LOG_TOOL_DETAILS=1`                             | skill and sub-agent names, so they show up by name instead of as `Skill` / `Agent`                  |
+
+To roll this out to a team, put the variables in the managed settings file (`managed-settings.json`) or a shared `.claude/settings.json`. Use one ingest key per team.
+
 ## Claude Agent SDK
 
 Pass the same variables in the SDK's `env` option. In TypeScript, `env` replaces the environment, so spread `process.env`:
