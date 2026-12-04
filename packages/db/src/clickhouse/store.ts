@@ -3,6 +3,8 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { mergeEvents } from "../merge.ts";
 import type { SpanInsert, SpanRow } from "../schema.ts";
 import {
+  type BreakdownRow,
+  type CostlyTrace,
   type DeleteFilter,
   decodeCursor,
   EVAL_TAG,
@@ -14,6 +16,7 @@ import {
   type OverviewOptions,
   type PromptVersionSummary,
   parseSearch,
+  type RangeOptions,
   type SessionSummary,
   type SpanStore,
   type SpanSummary,
@@ -38,6 +41,8 @@ export function previewText(input: unknown, max = 500): string | null {
 
 const toCh = (d: Date | null | undefined) =>
   d ? d.toISOString().replace("T", " ").replace("Z", "") : null;
+/** Open-ended `until` (DateTime64 tops out at 2299). */
+const FAR_FUTURE = new Date("2299-01-01T00:00:00.000Z");
 const fromCh = (s: string | null) => (s ? new Date(`${s.replace(" ", "T")}Z`) : null);
 const json = (v: unknown) => (v === undefined || v === null ? null : JSON.stringify(v));
 const parse = (s: string | null): unknown => {
@@ -491,6 +496,7 @@ export class ClickHouseSpanStore implements SpanStore {
       );
     if (f.tag) add(where, "has(tags, {tag:String})", "tag", f.tag);
     if (f.since) add(where, "start_time >= {since:DateTime64(3)}", "since", toCh(f.since));
+    if (f.until) add(where, "start_time < {until:DateTime64(3)}", "until", toCh(f.until));
     if (cursor) {
       params.cTime = toCh(cursor[0]);
       params.cId = cursor[1];
@@ -605,8 +611,13 @@ export class ClickHouseSpanStore implements SpanStore {
   }
 
   async getOverview(projectId: string, opts: OverviewOptions): Promise<Overview> {
-    const params = { projectId, since: toCh(opts.since), bucket: opts.bucketSeconds };
-    const inner = `${TRACE_ROLLUP} HAVING start_time >= {since:DateTime64(3)} AND root_span_id IS NOT NULL AND ${envCh(opts.env, "tags")}`;
+    const params = {
+      projectId,
+      since: toCh(opts.since),
+      until: toCh(opts.until ?? FAR_FUTURE),
+      bucket: opts.bucketSeconds,
+    };
+    const inner = `${TRACE_ROLLUP} HAVING start_time >= {since:DateTime64(3)} AND start_time < {until:DateTime64(3)} AND root_span_id IS NOT NULL AND ${envCh(opts.env, "tags")}`;
     const [buckets, totals] = await Promise.all([
       this.ch
         .query({
@@ -648,6 +659,97 @@ export class ClickHouseSpanStore implements SpanStore {
       ),
       totals: point(totals[0]),
     };
+  }
+
+  /** Root runs in a window (one row per trace), as a subquery. */
+  private runs(opts: RangeOptions) {
+    const params = {
+      since: toCh(opts.since),
+      until: toCh(opts.until ?? FAR_FUTURE),
+    };
+    const q = `${TRACE_ROLLUP} HAVING start_time >= {since:DateTime64(3)} AND start_time < {until:DateTime64(3)}
+      AND root_span_id IS NOT NULL AND ${envCh(opts.env, "tags")}`;
+    return { q, params };
+  }
+
+  async getBreakdown(
+    projectId: string,
+    opts: RangeOptions & { by: "agent" | "model" },
+  ): Promise<BreakdownRow[]> {
+    const limit = Math.min(Math.max(opts.limit ?? 5, 1), 50);
+    const { q, params } = this.runs(opts);
+    const query =
+      opts.by === "agent"
+        ? `SELECT ifNull(name, '(unnamed)') AS key, count() AS n, countIf(has_error = 1) AS errors,
+             sum(cost_usd) AS cost,
+             quantileIf(0.95)(dateDiff('millisecond', start_time, end_time), end_time IS NOT NULL) AS p95
+           FROM (${q}) GROUP BY key ORDER BY errors DESC, n DESC LIMIT {limit:UInt32}`
+        : `SELECT m AS key, count() AS n, countIf(err = 1) AS errors, sum(c) AS cost,
+             quantileIf(0.95)(dur, dur IS NOT NULL) AS p95
+           FROM (
+             SELECT span_id, any(trace_id) AS tid, anyLast(model) AS m,
+               max(toUInt8(ifNull(status = 'error', 0))) AS err, ifNull(anyLast(cost_usd), 0) AS c,
+               dateDiff('millisecond', min(start_time), max(end_time)) AS dur
+             FROM spans
+             WHERE project_id = {projectId:String} AND span_id IN (
+               SELECT span_id FROM spans WHERE project_id = {projectId:String} AND type = 'llm'
+                 AND start_time >= {since:DateTime64(3)} AND start_time < {until:DateTime64(3)})
+             GROUP BY span_id
+           )
+           WHERE m IS NOT NULL ${opts.env ? `AND tid IN (SELECT trace_id FROM (${q}))` : ""}
+           GROUP BY m ORDER BY cost DESC LIMIT {limit:UInt32}`;
+    const rows = await this.ch
+      .query({ query, query_params: { projectId, ...params, limit }, format: "JSONEachRow" })
+      .then((r) =>
+        r.json<{
+          key: string;
+          n: string | number;
+          errors: string | number;
+          cost: number;
+          p95: number | null;
+        }>(),
+      );
+    return rows.map((r) => ({
+      key: r.key,
+      count: Number(r.n),
+      errors: Number(r.errors),
+      costUsd: Number(r.cost),
+      p95Ms:
+        Number(r.n) > 0 && r.p95 != null && !Number.isNaN(Number(r.p95))
+          ? Math.round(Number(r.p95))
+          : null,
+    }));
+  }
+
+  async topTracesByCost(projectId: string, opts: RangeOptions): Promise<CostlyTrace[]> {
+    const limit = Math.min(Math.max(opts.limit ?? 5, 1), 50);
+    const { q, params } = this.runs(opts);
+    const rows = await this.ch
+      .query({
+        query: `SELECT trace_id, name, cost_usd AS cost, has_error, start_time,
+                  if(end_time IS NULL, NULL, dateDiff('millisecond', start_time, end_time)) AS dur
+                FROM (${q}) WHERE cost_usd > 0 ORDER BY cost_usd DESC LIMIT {limit:UInt32}`,
+        query_params: { projectId, ...params, limit },
+        format: "JSONEachRow",
+      })
+      .then((r) =>
+        r.json<{
+          trace_id: string;
+          name: string | null;
+          cost: number;
+          has_error: number;
+          start_time: string | null;
+          dur: number | null;
+        }>(),
+      );
+    return rows.map((r) => ({
+      traceId: r.trace_id,
+      name: r.name,
+      costUsd: Number(r.cost),
+      durationMs: r.dur == null ? null : Number(r.dur),
+      hasError: Number(r.has_error) === 1,
+      startTime: r.start_time ? fromCh(r.start_time) : null,
+    }));
   }
 
   async deleteTraces(projectId: string, filter: DeleteFilter, limit = 5000): Promise<string[]> {

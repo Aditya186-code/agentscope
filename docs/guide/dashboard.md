@@ -15,23 +15,32 @@ On sign-up you get a workspace:
 
 Sessions are cached in a cookie for 5 minutes, so most page loads don't query the sessions table.
 
-### Overview (`/overview`)
+### Home (`/overview`)
 
-Health of the selected project for a time range (`1h`, `24h`, `7d`, `30d`; `?range=` in the URL; refreshes every 10 s).
+Health of the selected project for a time range (`1h`, `24h`, `7d`, `30d`; `?range=` in the URL; refreshes every 15 s), or an exact zoomed window (`?from=&to=`, epoch ms).
 
-- **Tiles:** traces, error rate, p50 and p95 duration, cost, tokens. Each tile links to the traces behind it: error rate opens `/traces?status=error`, p95 opens the slowest 5%.
-- **Charts:** traces (OK and failed, stacked), duration (p95 solid, p50 dashed), cost, tokens. Hover a chart, or focus it with `Tab` and use `←`/`→`, to read one bucket's values.
+- **Headline numbers:** runs, error rate, p95 latency (p50 below), cost (tokens below), each with the change **vs the previous period of the same length** (green = better, red = worse; error rate in percentage points). Each one links to the runs behind it.
+- **Charts:** runs (OK and failed, stacked), error rate, latency (p95 line, p50 dashed, the band between them) and cost. The previous period is the faint dashed line.
+  - Hover, or focus a chart with `Tab` and use `←`/`→`, to read one time bucket (and the previous period).
+  - **Click** a bucket (or press `Enter`) to open those runs: `/traces?from=&to=`, shown as a removable chip on Traces.
+  - **Drag** across a chart to zoom Home into that window; **Reset zoom** goes back.
+  - **Table** under each chart lists every value.
+- **Needs attention:** open issues, newest first; **New** marks issues first seen in this window.
+- **Agents:** runs, failure rate and p95 per agent (most failures first). **Cost by model:** cost, calls and p95 per model.
+- **Most expensive runs** in the window.
 
-### Header
+All of it follows the **Production / Evals / All** switch in the sidebar (eval runs are hidden by default).
 
-Present on every signed-in page:
+### Sidebar
 
-- **Project switcher** (`Org / Project`): lists every project you can access and has **+ New project**. The choice is stored in the `as_project` cookie and checked against your memberships on every request. `Esc` or a click outside closes it.
-- **Traces** / **Settings** navigation.
-- **Search or jump to…** button: opens the `⌘K` palette.
-- Your email and **Sign out**.
+Present on every signed-in page. `[` collapses it to icons (remembered); on phones it's a drawer behind the menu button.
 
-**Theme:** the sun/moon button in the header (also on the docs and landing pages) cycles **System → Light → Dark**. The palette has "Theme: light / dark / match system" too. The choice is saved in this browser and applied before the page paints, so there's no flash. **System** follows your OS setting.
+- **Project switcher:** lists every project you can access and has **+ New project**. The choice is stored in the `as_project` cookie and checked against your memberships on every request.
+- **Production / Evals / All:** which runs Home, Traces and Sessions show. Eval runs are root spans tagged `eval` (the CLI adds it). Stored in the `as_env` cookie.
+- **Search or jump to…** opens the `⌘K` palette. Navigation: Home; Observe (Traces, Sessions, Issues); Improve (Review, Replays, Prompts, Datasets, Experiments); Docs and Settings.
+- Your name, **Sign out**, the keyboard-shortcuts list (`?`) and the theme button.
+
+**Theme:** the theme button (also on the docs and landing pages) cycles **System → Light → Dark**. The palette has "Theme: light / dark / match system" too. The choice is saved in this browser and applied before the page paints, so there's no flash. **System** follows your OS setting.
 
 ### Traces list (`/traces`)
 
@@ -104,7 +113,7 @@ Test a prompt change on real traffic before shipping it. Start from **↻ Try an
 
 Every row links to the side-by-side compare. Replays call Claude with the project's key, and replayed calls don't count toward the Prompts page stats.
 
-### Spend less (bottom of Overview)
+### Spend less (bottom of Home)
 
 Looks at the last 7 days of LLM calls (per model and prompt version) and says how to cut the bill, with a monthly $ estimate for each tip:
 

@@ -7,6 +7,7 @@ import { Marked } from "marked";
 export const DOC_PAGES = [
   { slug: "quickstart", title: "Quickstart", file: "docs/guide/quickstart.md" },
   { slug: "tutorial", title: "Tutorial", file: "docs/guide/tutorial.md" },
+  { slug: "features", title: "Feature tour", file: "docs/guide/features.md" },
   { slug: "sdk", title: "TypeScript SDK", file: "docs/guide/sdk.md" },
   { slug: "python", title: "Python SDK", file: "sdk-python/README.md" },
   { slug: "ingest-api", title: "Ingest API & OpenTelemetry", file: "docs/guide/ingest-api.md" },

@@ -44,6 +44,16 @@ export default async function TracesPage({
           {nextCursor ? "+" : ""}
           {filtered ? " matching" : ""}
         </span>
+        {filters.url.from && filters.url.to && (
+          <Link
+            href={tracesHref({ ...filters.url, from: undefined, to: undefined })}
+            title="Remove the time window"
+            className="inline-flex items-center gap-1.5 h-6 px-2 rounded-full bg-accent-soft text-accent text-xs font-medium"
+          >
+            {fmtWindow(Number(filters.url.from), Number(filters.url.to))}
+            <span aria-hidden>×</span>
+          </Link>
+        )}
         {cursor && (
           <Link href={tracesHref(filters.url)} className="text-accent hover:underline">
             ← Newest
@@ -173,4 +183,14 @@ async function EmptyState({ projectId, env }: { projectId: string; env: EnvChoic
       hasKeys={keys.some((k) => !k.revokedAt)}
     />
   );
+}
+
+/** "Dec 4, 10:00 – 10:01" for a chart-click window. */
+function fmtWindow(from: number, to: number) {
+  const day = (t: number) => new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
+  const time = (t: number) =>
+    new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return day(from) === day(to - 1)
+    ? `${day(from)}, ${time(from)} – ${time(to)}`
+    : `${day(from)} ${time(from)} – ${day(to)} ${time(to)}`;
 }

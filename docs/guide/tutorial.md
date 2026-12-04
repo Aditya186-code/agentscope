@@ -145,7 +145,7 @@ When you also use an LLM judge, the page shows how often it agrees with your ver
 ## 8. Keep watching
 
 - **Alerts** (Settings → Alerts): error rate, p95 latency, cost and **cost spike** compared with last week, plus a **daily digest**. They are sent to Slack or a webhook.
-- **Overview**: runs, errors, cost and latency over time.
+- **Home**: runs, errors, cost and latency over time, vs the previous period.
 - **Theme**: `⌘K` → "Theme", or the theme button in the header (light, dark or system).
 
 ## Optional: with an Anthropic key
