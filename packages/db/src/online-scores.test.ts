@@ -9,6 +9,7 @@ import {
   listScoreRules,
   monthStart,
   onlineScoresForTrace,
+  onlineScoresForTraces,
   ruleSpend,
   saveOnlineScore,
   setScoreRuleEnabled,
@@ -76,6 +77,9 @@ describe("online scores", () => {
     expect(await onlineScoresForTrace(db, pid, "t2")).toEqual([
       { rule: "Helpful", score: 0, reason: "run failed", judgedBy: "rule", costUsd: 0 },
     ]);
+    const many = await onlineScoresForTraces(db, pid, ["t1", "t2", "nope"]);
+    expect([...many.keys()].sort()).toEqual(["t1", "t2"]);
+    expect(many.get("t2")?.[0]).toMatchObject({ rule: "Helpful", score: 0 });
 
     expect(await traceQuality(db, pid, ["t1", "t2", "t3"])).toEqual({
       scored: 2,

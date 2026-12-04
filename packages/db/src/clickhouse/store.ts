@@ -486,6 +486,8 @@ export class ClickHouseSpanStore implements SpanStore {
     if (f.name) add(where, "name = {name:String}", "name", f.name);
     if (f.userId) add(where, "user_id = {userId:String}", "userId", f.userId);
     if (f.sessionId) add(where, "session_id = {sessionId:String}", "sessionId", f.sessionId);
+    if (f.traceIds)
+      add(where, "trace_id IN {traceIds:Array(String)}", "traceIds", f.traceIds.slice(0, 200));
     if (f.promptVersion)
       add(
         where,

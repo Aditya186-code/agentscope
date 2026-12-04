@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Db } from "./client.ts";
 import { onlineScores, scoreRules } from "./schema.ts";
 
@@ -167,6 +167,34 @@ export async function onlineScoresForTrace(
     .from(onlineScores)
     .innerJoin(scoreRules, eq(scoreRules.id, onlineScores.ruleId))
     .where(and(eq(onlineScores.projectId, projectId), eq(onlineScores.traceId, traceId)));
+}
+
+/** Online scores for many runs in one query (session turns). */
+export async function onlineScoresForTraces(
+  db: Db,
+  projectId: string,
+  traceIds: string[],
+): Promise<Map<string, TraceScore[]>> {
+  const out = new Map<string, TraceScore[]>();
+  if (traceIds.length === 0) return out;
+  const rows = await db
+    .select({
+      traceId: onlineScores.traceId,
+      rule: scoreRules.name,
+      score: onlineScores.score,
+      reason: onlineScores.reason,
+      judgedBy: onlineScores.judgedBy,
+      costUsd: onlineScores.costUsd,
+    })
+    .from(onlineScores)
+    .innerJoin(scoreRules, eq(scoreRules.id, onlineScores.ruleId))
+    .where(and(eq(onlineScores.projectId, projectId), inArray(onlineScores.traceId, traceIds)));
+  for (const { traceId, ...score } of rows) {
+    const list = out.get(traceId) ?? [];
+    list.push(score);
+    out.set(traceId, list);
+  }
+  return out;
 }
 
 /** Quality of a set of runs: average online score and how many runs hit an issue. */

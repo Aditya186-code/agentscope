@@ -78,3 +78,12 @@ export function similar(a: string, b: string): number {
   for (const w of x) if (y.has(w)) both++;
   return both / (x.size + y.size - both);
 }
+
+/** Session page preferences, remembered in cookies so the server renders them first. */
+export const SESSION_VIEW_COOKIE = "as_session_view";
+export const SESSION_ORDER_COOKIE = "as_session_order";
+export type SessionView = "chat" | "list";
+export type SessionOrder = "oldest" | "newest";
+export const parseSessionView = (v: unknown): SessionView => (v === "list" ? "list" : "chat");
+export const parseSessionOrder = (v: unknown): SessionOrder =>
+  v === "newest" ? "newest" : "oldest";

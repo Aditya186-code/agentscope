@@ -115,25 +115,43 @@ export function listIssueTraces(db: Db, issueId: string, limit = 50) {
 
 /** Issue counts per day over the last `days` days (for the sparkline). */
 export async function issueDailyCounts(db: Db, issueId: string, days = 14, now = new Date()) {
+  return (await issueDailyCountsMany(db, [issueId], days, now)).get(issueId) ?? [];
+}
+
+/** Runs per UTC day for several issues in one query (list sparklines). */
+export async function issueDailyCountsMany(
+  db: Db,
+  issueIds: string[],
+  days = 14,
+  now = new Date(),
+): Promise<Map<string, { day: string; n: number }[]>> {
   const since = new Date(now.getTime() - days * 86_400_000);
+  const out = new Map<string, { day: string; n: number }[]>();
+  if (issueIds.length === 0) return out;
   const rows = await db
     .select({
+      id: issueTraces.issueId,
       day: sql<string>`to_char(date_trunc('day', ${issueTraces.seenAt} at time zone 'UTC'), 'YYYY-MM-DD')`,
       n: sql<number>`count(*)::int`,
     })
     .from(issueTraces)
     .where(
       and(
-        eq(issueTraces.issueId, issueId),
+        inArray(issueTraces.issueId, issueIds),
         sql`${issueTraces.seenAt} >= ${since.toISOString()}::timestamptz`,
       ),
     )
-    .groupBy(sql`1`);
-  const byDay = new Map(rows.map((r) => [r.day, r.n]));
-  return Array.from({ length: days }, (_, i) => {
-    const d = new Date(since.getTime() + (i + 1) * 86_400_000).toISOString().slice(0, 10);
-    return { day: d, n: byDay.get(d) ?? 0 };
-  });
+    .groupBy(sql`1`, sql`2`);
+  const byKey = new Map(rows.map((r) => [`${r.id}|${r.day}`, r.n]));
+  const dayList = Array.from({ length: days }, (_, i) =>
+    new Date(since.getTime() + (i + 1) * 86_400_000).toISOString().slice(0, 10),
+  );
+  for (const id of issueIds)
+    out.set(
+      id,
+      dayList.map((day) => ({ day, n: byKey.get(`${id}|${day}`) ?? 0 })),
+    );
+  return out;
 }
 
 export async function setIssueStatus(

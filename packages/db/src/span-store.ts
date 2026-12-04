@@ -53,6 +53,8 @@ export interface TraceFilters {
   until?: Date;
   minCostUsd?: number;
   minDurationMs?: number;
+  /** Only these traces (e.g. the runs behind an issue). Max 200. */
+  traceIds?: string[];
 }
 
 /** One conversation: every trace that shares a session id. */
@@ -341,6 +343,15 @@ export class PostgresSpanStore implements SpanStore {
     if (f.name) where.push(sql`r.name = ${f.name}`);
     if (f.userId) where.push(sql`r.user_id = ${f.userId}`);
     if (f.sessionId) where.push(sql`r.session_id = ${f.sessionId}`);
+    if (f.traceIds)
+      where.push(
+        f.traceIds.length
+          ? sql`r.trace_id in (${sql.join(
+              f.traceIds.slice(0, 200).map((id) => sql`${id}`),
+              sql`, `,
+            )})`
+          : sql`false`,
+      );
     if (f.tag) where.push(sql`${f.tag} = any(r.tags)`);
     if (f.env) where.push(envSql(f.env));
     if (f.since) where.push(sql`r.start_time >= ${f.since.toISOString()}::timestamptz`);

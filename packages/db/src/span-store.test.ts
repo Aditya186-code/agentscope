@@ -266,6 +266,9 @@ describe.each(stores)("%s span store", (_kind, store) => {
       const second = await store.listTraces(pid, { limit: 2, cursor: first.nextCursor });
       expect(second.traces.map((t) => t.traceId)).toEqual(["t1"]);
       expect(second.nextCursor).toBeNull();
+      const picked = await store.listTraces(pid, { filters: { traceIds: ["t1", "t3"] } });
+      expect(picked.traces.map((t) => t.traceId)).toEqual(["t3", "t1"]);
+      expect((await store.listTraces(pid, { filters: { traceIds: [] } })).traces).toEqual([]);
     });
 
     it("returns the span tree without payloads, and one span with payloads", async () => {
