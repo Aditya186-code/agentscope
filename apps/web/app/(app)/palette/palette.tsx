@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { setTheme } from "../../theme-toggle";
-import { switchProjectAction } from "../actions";
+import { setEnvAction, switchProjectAction } from "../actions";
 import { type Command, rankCommands } from "./commands";
 
 export interface PaletteProject {
@@ -159,6 +159,24 @@ export function Palette({
         keywords: "reset all",
         run: go("/traces"),
       },
+      ...(
+        [
+          ["prod", "Show production runs", "hide evals environment"],
+          ["eval", "Show eval runs only", "evals ci tests environment"],
+          ["all", "Show all runs", "production evals environment"],
+        ] as const
+      ).map<Command>(([env, title, keywords]) => ({
+        id: `env-${env}`,
+        group: "Filters",
+        title,
+        keywords,
+        run: async () => {
+          const form = new FormData();
+          form.set("env", env);
+          await setEnvAction(form);
+          router.refresh();
+        },
+      })),
       ...projects
         .filter((p) => p.projectId !== currentProjectId)
         .map<Command>((p) => ({

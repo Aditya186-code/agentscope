@@ -83,11 +83,13 @@ const iconBtn =
 export function Sidebar({
   collapsed,
   projectSwitcher,
+  envSwitch,
   issuesBadge,
   userMenu,
 }: {
   collapsed: boolean;
   projectSwitcher: ReactNode;
+  envSwitch: ReactNode;
   issuesBadge?: ReactNode;
   userMenu: ReactNode;
 }) {
@@ -153,7 +155,10 @@ export function Sidebar({
           </DrawerButton>
         </div>
 
-        <div className={`px-3 ${WIDE}`}>{projectSwitcher}</div>
+        <div className={`px-3 flex flex-col gap-2 ${WIDE}`}>
+          {projectSwitcher}
+          {envSwitch}
+        </div>
 
         <div className="mt-2 px-3 md:group-data-[collapsed=true]/sb:px-2">
           <EventButton

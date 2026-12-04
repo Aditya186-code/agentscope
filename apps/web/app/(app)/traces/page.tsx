@@ -1,10 +1,12 @@
 import { listApiKeys } from "@agentscope/db";
 import nextDynamic from "next/dynamic";
 import Link from "next/link";
+import { type EnvChoice, getEnv, toStoreEnv } from "@/lib/env";
 import { activeFilterCount, parseFilters, tracesHref } from "@/lib/filters";
 import { fmtAgo, fmtCost, fmtDuration, fmtTokens, previewInput } from "@/lib/format";
 import { db, store, traceFacets } from "@/lib/server";
 import { requireContext } from "@/lib/session";
+import { EnvHiddenNote } from "../env-switch";
 import { FilterBar } from "./filter-bar";
 import { ListKeys } from "./list-keys";
 
@@ -21,9 +23,13 @@ export default async function TracesPage({
   const params = await searchParams;
   const cursor = typeof params.cursor === "string" ? params.cursor : undefined;
   const filters = parseFilters(params);
-  const { project } = await requireContext();
+  const [{ project }, env] = await Promise.all([requireContext(), getEnv()]);
   const [{ traces, nextCursor }, facets] = await Promise.all([
-    store.listTraces(project.projectId, { limit: 50, cursor, filters: filters.db }),
+    store.listTraces(project.projectId, {
+      limit: 50,
+      cursor,
+      filters: { ...filters.db, env: toStoreEnv(env) },
+    }),
     traceFacets(project.projectId),
   ]);
   const filtered = activeFilterCount(filters.url) > 0;
@@ -57,10 +63,11 @@ export default async function TracesPage({
               <Link href="/traces" className="text-accent hover:underline">
                 Clear filters
               </Link>
+              <EnvHiddenNote env={env} />
             </div>
           </div>
         ) : (
-          <EmptyState projectId={project.projectId} />
+          <EmptyState projectId={project.projectId} env={env} />
         )
       ) : (
         <div className="flex-1 overflow-auto">
@@ -146,7 +153,19 @@ export default async function TracesPage({
   );
 }
 
-async function EmptyState({ projectId }: { projectId: string }) {
+async function EmptyState({ projectId, env }: { projectId: string; env: EnvChoice }) {
+  // The switch may be hiding runs: say so instead of showing first-trace onboarding.
+  if (env !== "all" && (await store.listTraces(projectId, { limit: 1 })).traces.length > 0)
+    return (
+      <div className="flex-1 grid place-items-center p-8 text-center">
+        <div className="flex flex-col gap-3 items-center">
+          <h2 className="text-[15px] font-semibold">
+            No {env === "prod" ? "production" : "eval"} runs yet
+          </h2>
+          <EnvHiddenNote env={env} />
+        </div>
+      </div>
+    );
   const keys = await listApiKeys(db, projectId);
   return (
     <FirstTrace

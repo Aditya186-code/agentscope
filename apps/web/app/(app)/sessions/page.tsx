@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { getEnv, toStoreEnv } from "@/lib/env";
 import { fmtAgo, fmtCost, fmtTokens, previewInput } from "@/lib/format";
 import { store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
+import { EnvHiddenNote } from "../env-switch";
 import { ListKeys } from "../traces/list-keys";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +18,13 @@ export default async function SessionsPage({
 }) {
   const { range: raw } = await searchParams;
   const range: Range = raw && raw in RANGES ? (raw as Range) : "7d";
-  const { project } = await requireContext();
+  const [{ project }, env] = await Promise.all([requireContext(), getEnv()]);
   const since = new Date(Date.now() - RANGES[range] * 86_400_000);
-  const sessions = await store.listSessions(project.projectId, { since, limit: 200 });
+  const sessions = await store.listSessions(project.projectId, {
+    since,
+    limit: 200,
+    env: toStoreEnv(env),
+  });
   const now = Date.now();
 
   return (
@@ -58,6 +64,7 @@ export default async function SessionsPage({
               Python: <code className="font-mono">session_id=</code> · OTel:{" "}
               <code className="font-mono">session.id</code>
             </p>
+            <EnvHiddenNote env={env} />
           </div>
         </div>
       ) : (

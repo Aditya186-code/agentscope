@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { getEnv, toStoreEnv } from "@/lib/env";
 import { tracesHref } from "@/lib/filters";
 import { fmtCost, fmtDuration, fmtTokens } from "@/lib/format";
 import { errorRate, OVERVIEW_RANGES, parseOverviewRange } from "@/lib/overview";
 import { store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { AutoRefresh } from "../auto-refresh";
+import { EnvHiddenNote } from "../env-switch";
 import { SpendLess } from "./spend-less";
 import { TimeChart } from "./time-chart";
 
@@ -20,12 +22,13 @@ export default async function OverviewPage({
 }) {
   const range = parseOverviewRange((await searchParams).range);
   const { ms, bucketSeconds } = OVERVIEW_RANGES[range];
-  const { project } = await requireContext();
+  const [{ project }, env] = await Promise.all([requireContext(), getEnv()]);
   const now = new Date();
   const { buckets, totals } = await store.getOverview(project.projectId, {
     since: new Date(now.getTime() - ms),
     until: now,
     bucketSeconds,
+    env: toStoreEnv(env),
   });
   const times = buckets.map((b) => b.t.getTime());
   const href = (extra: Parameters<typeof tracesHref>[0] = {}) => tracesHref({ range, ...extra });
@@ -101,6 +104,9 @@ export default async function OverviewPage({
               </Link>
               .
             </p>
+            <div className="mt-2">
+              <EnvHiddenNote env={env} />
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

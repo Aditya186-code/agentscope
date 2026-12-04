@@ -26,7 +26,13 @@ export interface TraceListPage {
   nextCursor: string | null;
 }
 
+/** Runs tagged this are evals/CI, not production traffic. */
+export const EVAL_TAG = "eval";
+/** "prod" hides eval runs, "eval" shows only them; undefined shows everything. */
+export type TraceEnv = "prod" | "eval";
+
 export interface TraceFilters {
+  env?: TraceEnv;
   /** Case-insensitive text match on the trace name, or any span's input, output or error. */
   q?: string;
   status?: "ok" | "error";
@@ -93,6 +99,7 @@ export interface LlmUsageRow {
 }
 
 export interface ListSessionsOptions {
+  env?: TraceEnv;
   /** Sessions with a trace started since then (default: 7 days ago). */
   since?: Date;
   limit?: number;
@@ -114,6 +121,7 @@ export interface ListTracesOptions {
 export type SpanSummary = Omit<SpanRow, "input" | "output">;
 
 export interface OverviewOptions {
+  env?: TraceEnv;
   since: Date;
   /** Chart resolution. */
   bucketSeconds: number;
@@ -139,6 +147,13 @@ export interface Overview {
 export interface WriteOptions {
   /** The project's custom model prices (lowercase model id → USD per 1M tokens). */
   prices?: Record<string, ModelPrice>;
+}
+
+/** SQL condition on a root span `r` for an environment (true when unset). */
+function envSql(env: TraceEnv | undefined): SQL {
+  if (env === "eval") return sql`${EVAL_TAG} = any(r.tags)`;
+  if (env === "prod") return sql`not (${EVAL_TAG} = any(coalesce(r.tags, '{}')))`;
+  return sql`true`;
 }
 
 /** All span reads/writes go through this (Postgres or ClickHouse). */
@@ -285,6 +300,7 @@ export class PostgresSpanStore implements SpanStore {
     if (f.userId) where.push(sql`r.user_id = ${f.userId}`);
     if (f.sessionId) where.push(sql`r.session_id = ${f.sessionId}`);
     if (f.tag) where.push(sql`${f.tag} = any(r.tags)`);
+    if (f.env) where.push(envSql(f.env));
     if (f.since) where.push(sql`r.start_time >= ${f.since.toISOString()}::timestamptz`);
     if (f.minDurationMs != null)
       where.push(sql`r.end_time - r.start_time >= ${f.minDurationMs} * interval '1 millisecond'`);
@@ -391,7 +407,7 @@ export class PostgresSpanStore implements SpanStore {
         from spans s where s.project_id = r.project_id and s.trace_id = r.trace_id
       ) a
       where r.project_id = ${projectId} and r.parent_id is null and r.session_id is not null
-        and r.start_time >= ${since.toISOString()}::timestamptz
+        and r.start_time >= ${since.toISOString()}::timestamptz and ${envSql(opts.env)}
       group by r.session_id
       order by last_at desc
       limit ${limit}
@@ -539,7 +555,7 @@ export class PostgresSpanStore implements SpanStore {
         from spans s where s.project_id = r.project_id and s.trace_id = r.trace_id
       ) a
       where r.project_id = ${projectId} and r.parent_id is null
-        and r.start_time >= ${since}::timestamptz`;
+        and r.start_time >= ${since}::timestamptz and ${envSql(opts.env)}`;
     const agg = sql`count(*)::int as traces, count(*) filter (where is_error)::int as errors,
       percentile_cont(0.5) within group (order by dur_ms) as p50,
       percentile_cont(0.95) within group (order by dur_ms) as p95,

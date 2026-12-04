@@ -51,6 +51,7 @@ import { cannotReplay } from "@agentscope/replay";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { ENV_COOKIE, parseEnv } from "@/lib/env";
 import { parseJsonl } from "@/lib/evals";
 import { pickRuns } from "@/lib/replay-batches";
 import { pickForReview, REVIEW_SOURCES, type ReviewSource, rootRun } from "@/lib/reviews";
@@ -68,6 +69,16 @@ async function context() {
 async function selectProject(projectId: string) {
   (await cookies()).set(PROJECT_COOKIE, projectId, {
     httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365,
+  });
+}
+
+/** Production / Evals / All switch in the sidebar (a UI preference; setting it refreshes the page). */
+export async function setEnvAction(form: FormData) {
+  await context();
+  (await cookies()).set(ENV_COOKIE, parseEnv(String(form.get("env"))), {
     sameSite: "lax",
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
