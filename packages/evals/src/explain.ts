@@ -156,7 +156,10 @@ const REPORT_TOOL = {
   },
 } as const;
 
-/** Messages API params (forced tool call, so the answer is always structured). */
+/**
+ * Messages API params. The prompt asks for `report_cause`; tool_choice stays "auto" because
+ * newer models reject forced tool choice ("tool"/"any"). parseExplanation checks the call.
+ */
 export function explainRequest(spans: ExplainSpan[], model = EXPLAIN_MODEL) {
   return {
     model,
@@ -170,7 +173,7 @@ export function explainRequest(spans: ExplainSpan[], model = EXPLAIN_MODEL) {
       },
     ],
     tools: [REPORT_TOOL],
-    tool_choice: { type: "tool" as const, name: REPORT_TOOL.name },
+    tool_choice: { type: "auto" as const },
   };
 }
 
