@@ -3,6 +3,7 @@ import { compareExperiments, type ItemChange } from "@agentscope/evals";
 import type { ExperimentResult } from "@agentscope/schema";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Badge } from "@/components/ui";
 import { fmtDelta, fmtScore, scoreTone } from "@/lib/evals";
 import { fmtCost, fmtDuration } from "@/lib/format";
 import { db } from "@/lib/server";
@@ -60,14 +61,40 @@ export default async function CompareExperimentsPage({
   if (!ea || !eb) notFound();
   const c = compareExperiments(ea.results.map(toResult), eb.results.map(toResult));
   const filter = CHANGES.find((x) => x.key === show)?.key;
-  const items = filter ? c.items.filter((i) => i.change === filter) : c.items;
+  // Regressions first (worst first), then improvements, then the rest in dataset order.
+  const rank: Record<ItemChange, number> = {
+    regressed: 0,
+    improved: 1,
+    added: 2,
+    removed: 3,
+    same: 4,
+  };
+  const ordered = c.items
+    .map((it, i) => ({ it, i }))
+    .sort(
+      (x, y) =>
+        rank[x.it.change] - rank[y.it.change] ||
+        (x.it.change === "regressed" ? (x.it.delta ?? 0) - (y.it.delta ?? 0) : 0) ||
+        (x.it.change === "improved" ? (y.it.delta ?? 0) - (x.it.delta ?? 0) : 0) ||
+        x.i - y.i,
+    )
+    .map((x) => x.it);
+  const items = filter ? ordered.filter((i) => i.change === filter) : ordered;
   const href = (s?: ItemChange) => `/experiments/compare?a=${a}&b=${b}${s ? `&show=${s}` : ""}`;
   const overallDelta =
     c.a.overall != null && c.b.overall != null ? c.b.overall - c.a.overall : null;
+  const verdict =
+    c.counts.regressed > 0 && (overallDelta ?? 0) <= 0
+      ? { tone: "error" as const, text: "B is worse" }
+      : c.counts.regressed > 0
+        ? { tone: "warn" as const, text: "B is better overall, but some cases regressed" }
+        : (overallDelta ?? 0) > 1e-9 || c.counts.improved > 0
+          ? { tone: "ok" as const, text: "B is better, nothing regressed" }
+          : { tone: "neutral" as const, text: "No change in scores" };
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="flex items-center gap-3 px-4 h-11 border-b border-line">
+      <div className="flex items-center gap-3 px-6 h-12 border-b border-line bg-surface">
         <Link href="/experiments" className="text-muted hover:text-fg">
           Experiments
         </Link>
@@ -85,7 +112,22 @@ export default async function CompareExperimentsPage({
       </div>
 
       <div className="flex-1 overflow-auto">
-        <div className="flex flex-wrap gap-6 px-4 py-3 border-b border-line">
+        <div className="px-6 pt-4 flex items-center gap-2 flex-wrap text-sm">
+          <Badge tone={verdict.tone}>{verdict.text}</Badge>
+          <span className="text-muted">
+            overall{" "}
+            <span className={`font-mono tabular font-medium ${deltaTone(overallDelta)}`}>
+              {fmtDelta(overallDelta)} pts
+            </span>
+            {" · "}
+            <span className="text-error">{c.counts.regressed} regressed</span>
+            {" · "}
+            <span className="text-ok">{c.counts.improved} improved</span>
+            {" · "}
+            {c.counts.same} same
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-8 px-6 py-3 border-b border-line">
           <table className="text-[13px]">
             <thead>
               <tr className="text-[11px] uppercase tracking-wider text-faint text-right">
@@ -144,12 +186,12 @@ export default async function CompareExperimentsPage({
         <table className="w-full min-w-[1000px] border-collapse table-fixed">
           <thead className="sticky top-0 bg-bg z-10">
             <tr className="text-left text-[11px] uppercase tracking-wider text-faint">
-              <th className="font-medium px-4 py-2 w-[22%]">Input</th>
+              <th className="font-medium pl-6 pr-4 py-2 w-[22%]">Input</th>
               <th className="font-medium py-2 pr-4">A output</th>
-              <th className="font-medium py-2 pr-4 w-32">A scores</th>
+              <th className="font-medium py-2 pr-4 w-40">A scores</th>
               <th className="font-medium py-2 pr-4">B output</th>
-              <th className="font-medium py-2 pr-4 w-32">B scores</th>
-              <th className="font-medium py-2 pr-4 w-16 text-right">Δ</th>
+              <th className="font-medium py-2 pr-4 w-40">B scores</th>
+              <th className="font-medium py-2 pr-6 w-16 text-right">Δ</th>
             </tr>
           </thead>
           <tbody>
@@ -157,9 +199,9 @@ export default async function CompareExperimentsPage({
               <tr
                 key={it.key}
                 data-change={it.change}
-                className={`border-t border-line align-top ${it.change === "regressed" ? "bg-error-soft" : ""}`}
+                className={`border-t border-line align-top ${it.change === "regressed" ? "bg-error-soft/50 shadow-[inset_2px_0_0_var(--color-error)]" : it.change === "improved" ? "shadow-[inset_2px_0_0_var(--color-ok)]" : ""}`}
               >
-                <td className="px-4 py-2">
+                <td className="pl-6 pr-4 py-2">
                   <Cell value={it.input} />
                   {it.expected != null && (
                     <div className="mt-1 text-[12px] text-muted">
@@ -171,13 +213,17 @@ export default async function CompareExperimentsPage({
                 <td className="py-2 pr-4">
                   {it.a ? <Cell value={it.a.output} error={it.a.error} /> : <Missing />}
                 </td>
-                <td className="py-2 pr-4">{it.a && <ScoreChips scores={it.a.scores} />}</td>
+                <td className="py-2 pr-4 overflow-hidden">
+                  {it.a && <ScoreChips scores={it.a.scores} />}
+                </td>
                 <td className="py-2 pr-4">
                   {it.b ? <Cell value={it.b.output} error={it.b.error} /> : <Missing />}
                 </td>
-                <td className="py-2 pr-4">{it.b && <ScoreChips scores={it.b.scores} />}</td>
+                <td className="py-2 pr-4 overflow-hidden">
+                  {it.b && <ScoreChips scores={it.b.scores} />}
+                </td>
                 <td
-                  className={`py-2 pr-4 text-right font-mono tabular font-medium ${deltaTone(it.delta)}`}
+                  className={`py-2 pr-6 text-right font-mono tabular font-medium ${deltaTone(it.delta)}`}
                 >
                   {it.delta == null ? "" : fmtDelta(it.delta)}
                 </td>

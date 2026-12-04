@@ -59,6 +59,7 @@ import { pickForReview, REVIEW_SOURCES, type ReviewSource, rootRun } from "@/lib
 import { db, explainQueue, redis, replayQueue, store } from "@/lib/server";
 import { getContext, PROJECT_COOKIE } from "@/lib/session";
 import {
+  messageText,
   parseSessionOrder,
   parseSessionView,
   SESSION_ORDER_COOKIE,
@@ -409,7 +410,10 @@ export async function submitReviewAction(o: {
     if (!run || run.root.input === undefined || run.root.input === null)
       return { ok: false, error: "This run has no input to add to a dataset." };
     const note = o.note?.trim();
-    const expected = o.verdict === "good" ? (run.root.output ?? undefined) : note || undefined;
+    // A good run's answer becomes the expected output (a child step's text when the root has none).
+    const answer =
+      run.root.output ?? (run.answer == null ? undefined : messageText(run.answer) || run.answer);
+    const expected = o.verdict === "good" ? answer : note || undefined;
     if (tooBig(run.root.input, expected)) return { ok: false, error: "That run is too large." };
     const n = await addDatasetItems(db, pid, o.datasetId, [
       { input: run.root.input, expected, sourceTraceId: item.traceId, sourceSpanId: run.root.id },

@@ -3,11 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { fmtScore, scoreTone } from "@/lib/eval-format";
-import { primaryBtn } from "../dialog";
+import { buttonClass } from "@/components/ui";
+import { fmtDelta, fmtScore, scoreTone } from "@/lib/eval-format";
 
 export interface ExperimentRow {
   id: string;
+  /** Previous run on the same dataset (auto baseline). */
+  baselineId: string | null;
+  /** Overall score change vs the baseline, 0–1 scale. */
+  delta: number | null;
   name: string;
   datasetName: string | null;
   ref: string | null;
@@ -34,7 +38,7 @@ export function ExperimentTable({ rows }: { rows: ExperimentRow[] }) {
 
   return (
     <>
-      <div className="flex items-center gap-3 px-4 h-10 border-b border-line text-[12px]">
+      <div className="flex items-center gap-3 px-6 h-11 border-b border-line text-xs">
         <span className="text-muted">
           {picked.length === 2 ? "Ready to compare" : "Tick two experiments to compare them"}
         </span>
@@ -42,7 +46,7 @@ export function ExperimentTable({ rows }: { rows: ExperimentRow[] }) {
           type="button"
           disabled={picked.length !== 2}
           onClick={compare}
-          className={`${primaryBtn} ml-auto h-7`}
+          className={buttonClass("primary", "sm", "ml-auto")}
         >
           Compare A ↔ B
         </button>
@@ -51,10 +55,11 @@ export function ExperimentTable({ rows }: { rows: ExperimentRow[] }) {
         <table className="w-full min-w-[860px] border-collapse">
           <thead className="sticky top-0 bg-bg z-10">
             <tr className="text-left text-[11px] uppercase tracking-wider text-faint">
-              <th className="px-4 py-2 w-8" aria-label="Select" />
+              <th className="pl-6 pr-2 py-2 w-10" aria-label="Select" />
               <th className="font-medium py-2 pr-4">Experiment</th>
               <th className="font-medium py-2 pr-4">Dataset</th>
               <th className="font-medium py-2 pr-4 text-right">Score</th>
+              <th className="font-medium py-2 pr-4">vs previous</th>
               <th className="font-medium py-2 pr-4">Scorers</th>
               <th className="font-medium py-2 pr-4 text-right">Items</th>
               <th className="font-medium py-2 pr-4 text-right">Cost</th>
@@ -68,7 +73,7 @@ export function ExperimentTable({ rows }: { rows: ExperimentRow[] }) {
                 key={r.id}
                 className={`border-t border-line hover:bg-raised ${picked.includes(r.id) ? "bg-accent-soft" : ""}`}
               >
-                <td className="px-4 py-2">
+                <td className="pl-6 pr-2 py-2">
                   <input
                     type="checkbox"
                     aria-label={`Select ${r.name}`}
@@ -88,6 +93,30 @@ export function ExperimentTable({ rows }: { rows: ExperimentRow[] }) {
                   className={`py-2 pr-4 text-right font-mono tabular font-medium ${scoreTone(r.overall)}`}
                 >
                   {fmtScore(r.overall)}
+                </td>
+                <td className="py-2 pr-4 whitespace-nowrap text-xs">
+                  {r.baselineId ? (
+                    <Link
+                      href={`/experiments/compare?a=${r.baselineId}&b=${r.id}`}
+                      className="inline-flex items-center gap-1.5 hover:underline"
+                      title="Compare with the previous run on this dataset"
+                    >
+                      <span
+                        className={`font-mono tabular font-medium ${
+                          r.delta == null || Math.abs(r.delta) < 1e-9
+                            ? "text-muted"
+                            : r.delta > 0
+                              ? "text-ok"
+                              : "text-error"
+                        }`}
+                      >
+                        {r.delta == null ? "—" : `${fmtDelta(r.delta)} pts`}
+                      </span>
+                      <span className="text-accent">compare →</span>
+                    </Link>
+                  ) : (
+                    <span className="text-faint">first run</span>
+                  )}
                 </td>
                 <td className="py-2 pr-4">
                   <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-[12px]">

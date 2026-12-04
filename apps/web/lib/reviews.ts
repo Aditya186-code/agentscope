@@ -37,11 +37,35 @@ export async function pickForReview(
   return ids.slice(0, limit);
 }
 
-/** The run's root span with its input/output (what a reviewer judges). */
+/**
+ * The run's root span with its input/output (what a reviewer judges). When the root
+ * recorded no output (common with OTel and hand-rolled agents), `answer` is the output
+ * of the last step that has one, so reviewers don't see "(no output)" for a run that
+ * answered.
+ */
 export async function rootRun(projectId: string, traceId: string) {
   const spans = await store.getTraceSpans(projectId, traceId);
   const root = spans.find((s) => !s.parentId) ?? spans[0];
   if (!root) return null;
   const full = await store.getSpan(projectId, traceId, root.id);
-  return full ? { root: full, spanCount: spans.length } : null;
+  if (!full) return null;
+  let answer: unknown = full.output;
+  if (answer == null || answer === "") {
+    // Newest-ending LLM steps first, then any other step.
+    const order = spans
+      .filter((s) => s.id !== root.id && s.status !== "error")
+      .sort(
+        (a, b) =>
+          Number(b.type === "llm") - Number(a.type === "llm") ||
+          (b.endTime?.getTime() ?? 0) - (a.endTime?.getTime() ?? 0),
+      )
+      .slice(0, 3);
+    const rows = await store.getSpans(
+      projectId,
+      order.map((s) => ({ traceId, spanId: s.id })),
+    );
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    answer = order.map((s) => byId.get(s.id)?.output).find((o) => o != null && o !== "") ?? null;
+  }
+  return { root: full, answer, spanCount: spans.length };
 }

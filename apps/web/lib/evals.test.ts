@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { fmtDelta, fmtScore, parseJsonl, parseLoose, scoreTone, toEditable } from "./evals";
+import {
+  fmtDelta,
+  fmtScore,
+  parseJsonl,
+  parseLoose,
+  previousRuns,
+  scoreTone,
+  toEditable,
+} from "./evals";
 
 describe("eval helpers", () => {
   it("parseLoose: JSON when valid, text otherwise, empty → undefined", () => {
@@ -23,5 +31,18 @@ describe("eval helpers", () => {
     expect(scoreTone(0.5)).toBe("text-warn");
     expect(fmtDelta(-0.25)).toBe("−25");
     expect(fmtDelta(0)).toBe("±0");
+  });
+});
+
+describe("previousRuns", () => {
+  it("links each experiment to the previous one on the same dataset", () => {
+    const m = previousRuns([
+      { id: "c", datasetId: "d1", createdAt: "2026-12-03" },
+      { id: "x", datasetId: "d2", createdAt: "2026-12-02" },
+      { id: "a", datasetId: "d1", createdAt: "2026-12-01" },
+      { id: "b", datasetId: "d1", createdAt: "2026-12-02" },
+      { id: "n", datasetId: null, createdAt: "2026-12-04" },
+    ]);
+    expect(Object.fromEntries(m)).toEqual({ b: "a", c: "b" });
   });
 });

@@ -1,5 +1,7 @@
 import { listExperiments } from "@agentscope/db";
 import type { ExperimentSummary } from "@agentscope/evals";
+import { PageHeader } from "@/components/ui";
+import { previousRuns } from "@/lib/eval-format";
 import { fmtAgo, fmtCost, fmtDuration } from "@/lib/format";
 import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
@@ -11,9 +13,17 @@ export default async function ExperimentsPage() {
   const { project } = await requireContext();
   const list = await listExperiments(db, project.projectId);
   const now = Date.now();
+  const prev = previousRuns(list);
+  const overallOf = new Map(
+    list.map((e) => [e.id, (e.summary as unknown as ExperimentSummary).overall ?? null]),
+  );
   const rows: ExperimentRow[] = list.map((e) => {
     const s = e.summary as unknown as ExperimentSummary;
+    const baselineId = prev.get(e.id) ?? null;
+    const base = baselineId ? overallOf.get(baselineId) : null;
     return {
+      baselineId,
+      delta: base != null && s.overall != null ? s.overall - base : null,
       id: e.id,
       name: e.name,
       datasetName: e.datasetName,
@@ -30,13 +40,13 @@ export default async function ExperimentsPage() {
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="flex items-center gap-3 px-4 h-11 border-b border-line">
-        <h1 className="font-semibold text-[14px]">Experiments</h1>
-        <span className="text-faint tabular">{rows.length}</span>
-      </div>
+      <PageHeader
+        title="Experiments"
+        description="One run of your agent over a dataset, every output scored. Each run is compared with the previous run on the same dataset."
+      />
       {rows.length === 0 ? (
-        <div className="flex-1 grid place-items-center p-8">
-          <div className="max-w-lg flex flex-col gap-2 text-muted">
+        <div className="px-6 py-8">
+          <div className="max-w-xl flex flex-col gap-2 text-muted border border-dashed border-line-strong rounded-panel px-6 py-8">
             <h2 className="text-[15px] font-semibold text-fg">No experiments yet</h2>
             <p>
               An experiment is one run of your agent over a dataset, with every output scored. Your

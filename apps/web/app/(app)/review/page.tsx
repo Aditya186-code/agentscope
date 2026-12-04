@@ -42,17 +42,25 @@ export default async function ReviewPage() {
 
   return (
     <div className="flex-1 overflow-auto">
-      <div className="max-w-[920px] mx-auto px-4 py-6 flex flex-col gap-6">
-        <div className="flex items-baseline gap-3 flex-wrap">
-          <h1 className="text-[18px] font-semibold tracking-tight">Review</h1>
-          <span className="text-muted tabular" id="review-counts">
-            {counts.pending} to review · {counts.good} good · {counts.bad} bad
-          </span>
+      <div className="max-w-[920px] mx-auto px-6 py-6 flex flex-col gap-5">
+        <div className="flex flex-col gap-1">
+          <div className="flex items-baseline gap-3 flex-wrap">
+            <h1 className="text-lg font-semibold tracking-tight">Review</h1>
+            <span className="text-muted tabular" id="review-counts">
+              {counts.pending} to review · {counts.good} good · {counts.bad} bad
+            </span>
+          </div>
+          <p className="text-muted">
+            Grade real runs by hand. Graded runs can feed a dataset, and your verdicts check how far
+            to trust the online judges.
+          </p>
         </div>
+
+        <FillQueue />
 
         {item ? (
           <section
-            className="border border-line rounded-lg p-4 flex flex-col gap-3"
+            className="border border-line rounded-panel bg-surface p-4 flex flex-col gap-3 shadow-panel"
             aria-label="Run to review"
           >
             <div className="flex items-center gap-2 text-[12px] text-muted flex-wrap">
@@ -99,7 +107,7 @@ export default async function ReviewPage() {
                       (root.errorMessage ? (
                         <span className="text-error">{root.errorMessage.split("\n")[0]}</span>
                       ) : (
-                        <span className="text-faint">(no output)</span>
+                        readable(run?.answer) || <span className="text-faint">(no output)</span>
                       ))}
                   </div>
                 </div>
@@ -118,6 +126,20 @@ export default async function ReviewPage() {
                 ))}
               </div>
             )}
+            <p className="flex items-center gap-3 text-xs text-faint">
+              <span>
+                <kbd>g</kbd> good
+              </span>
+              <span>
+                <kbd>b</kbd> bad
+              </span>
+              <span>
+                <kbd>n</kbd> note
+              </span>
+              <span>
+                <kbd>s</kbd> skip
+              </span>
+            </p>
             <ReviewActions
               key={item.id}
               id={item.id}
@@ -125,13 +147,11 @@ export default async function ReviewPage() {
             />
           </section>
         ) : (
-          <section className="border border-dashed border-line rounded-lg p-6 text-center text-muted">
-            Nothing to review. Add failed runs, low-scoring runs or a random sample below, or press
+          <section className="border border-dashed border-line-strong rounded-panel p-6 text-center text-muted">
+            Nothing to review. Add failed runs, low-scoring runs or a random sample above, or press
             “Review later” on any run.
           </section>
         )}
-
-        <FillQueue />
 
         {agreement.length > 0 && (
           <section className="flex flex-col gap-2">
@@ -186,10 +206,10 @@ export default async function ReviewPage() {
             </ul>
           </section>
         )}
-        <p className="text-[12px] text-faint">
-          Keys: <kbd>g</kbd> good · <kbd>b</kbd> bad · <kbd>s</kbd> skip · <kbd>n</kbd> note. “Also
-          add to” saves the run&apos;s input to a dataset: a good run with its output as the
-          expected answer, a bad run with your note as the expected answer.
+        <p className="text-xs text-faint">
+          “Also add to” saves the run&apos;s input to a dataset: a good run with its output as the
+          expected answer, a bad run with your note as the expected answer. Keys pause while you
+          type a note.
         </p>
       </div>
     </div>

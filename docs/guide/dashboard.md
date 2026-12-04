@@ -82,7 +82,7 @@ Runs that share a `sessionId` (TS `sessionId`, Python `session_id`, OTel `sessio
 
 ### Review (`/review`)
 
-A queue of runs for a human to judge, one at a time. Fill it from a run's page (**Review later** in the header), or from the review page with up to 100 runs at a time:
+A queue of runs for a human to judge, one at a time. The add-runs controls sit at the top. Fill it from a run's page (**Review later** in the header), or from the review page with up to 100 runs at a time:
 
 - failed runs from the last 24 h
 - runs that scored under 50% in online scoring in the last 7 days
@@ -202,9 +202,9 @@ List with item and experiment counts; create one by name. A dataset page shows i
 
 ### Experiments (`/experiments`, `/experiments/[id]`, `/experiments/compare?a=&b=`)
 
-- **List:** score (mean of all scorers), per-scorer means, items/errors, cost, p50, branch@sha. Tick two rows and press **Compare A ↔ B** (the older one is A).
-- **Detail:** summary tiles and every result: input, expected, output (or error), scores (hover for the reason), latency, cost, trace link. Long values expand on click.
-- **Compare:** per-scorer A / B / Δ (points), counts of regressed / improved / same / only-in-A / only-in-B items (click to filter), then each item side by side. Regressions come first and are tinted red. Items are matched by dataset item id, else by identical input. **Swap A ↔ B** flips the baseline.
+- **List:** score (mean of all scorers), **vs previous** (Δ points against the previous run on the same dataset, the automatic baseline, with a one-click compare), per-scorer means, items/errors, cost, p50, branch@sha. Tick any two rows and press **Compare A ↔ B** (the older one is A).
+- **Detail:** summary tiles, **Compare with previous** when the dataset has an earlier run, and every result: input, expected, output (or error), scores (hover for the reason), latency, cost, trace link. Long values expand on click; `{"message": "…"}` inputs show as their text.
+- **Compare:** a one-line verdict ("B is worse", "B is better, nothing regressed", …), per-scorer A / B / Δ (points), counts of regressed / improved / same / only-in-A / only-in-B items (click to filter), then each item side by side. Regressions come first (worst first, red edge), then improvements (green edge). Items are matched by dataset item id, else by identical input. **Swap A ↔ B** flips the baseline.
 
 ### Settings (`/settings`)
 
