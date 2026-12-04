@@ -1,8 +1,9 @@
-import { getExperiment } from "@agentscope/db";
+import { getExperiment, listExperiments } from "@agentscope/db";
 import type { ExperimentSummary } from "@agentscope/evals";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { fmtScore, scoreTone } from "@/lib/evals";
+import { buttonClass } from "@/components/ui";
+import { fmtDelta, fmtScore, previousRuns, scoreTone } from "@/lib/evals";
 import { fmtAgo, fmtCost, fmtDuration } from "@/lib/format";
 import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
@@ -17,11 +18,17 @@ export default async function ExperimentPage({ params }: { params: Promise<{ id:
   const e = await getExperiment(db, project.projectId, id);
   if (!e) notFound();
   const s = e.summary as unknown as ExperimentSummary;
+  const siblings = e.datasetId
+    ? await listExperiments(db, project.projectId, { datasetId: e.datasetId })
+    : [];
+  const baseline = siblings.find((x) => x.id === previousRuns(siblings).get(e.id));
+  const baseOverall = (baseline?.summary as unknown as ExperimentSummary | undefined)?.overall;
+  const delta = baseOverall != null && s.overall != null ? s.overall - baseOverall : null;
   const ref = [e.branch, e.gitSha?.slice(0, 7)].filter(Boolean).join("@");
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="flex items-center gap-3 px-4 h-11 border-b border-line">
+      <div className="flex items-center gap-3 px-6 h-12 border-b border-line bg-surface">
         <Link href="/experiments" className="text-muted hover:text-fg">
           Experiments
         </Link>
@@ -36,7 +43,18 @@ export default async function ExperimentPage({ params }: { params: Promise<{ id:
             {e.datasetName}
           </Link>
         )}
-        <span className="ml-auto text-muted text-[12px]">{fmtAgo(e.createdAt)}</span>
+        <span className="ml-auto flex items-center gap-3">
+          <span className="text-muted text-xs">{fmtAgo(e.createdAt)}</span>
+          {baseline && (
+            <Link
+              href={`/experiments/compare?a=${baseline.id}&b=${e.id}`}
+              className={buttonClass("primary", "sm")}
+              title={`Previous run on this dataset: ${baseline.name}`}
+            >
+              Compare with previous ({fmtDelta(delta)} pts)
+            </Link>
+          )}
+        </span>
       </div>
 
       <div className="flex flex-wrap border-b border-line">

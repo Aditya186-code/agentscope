@@ -2,32 +2,36 @@ import type { Score } from "@agentscope/schema";
 import { fmtScore, scoreTone } from "@/lib/eval-format";
 
 const MAX = 4000;
-/** Text for a result cell: strings as-is, other values as compact JSON, capped. */
+/** Text for a result cell: strings as-is, `{message: "…"}` as its text, else compact JSON, capped. */
 export function asText(v: unknown, max = MAX): string {
   if (v == null) return "";
-  const s = typeof v === "string" ? v : JSON.stringify(v, null, 1);
+  const vals = v && typeof v === "object" && !Array.isArray(v) ? Object.values(v) : null;
+  const only = vals?.length === 1 && typeof vals[0] === "string" ? vals[0] : null;
+  const s = typeof v === "string" ? v : (only ?? JSON.stringify(v, null, 1));
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
 export function Tile({ k, v, tone }: { k: string; v: string; tone?: string }) {
   return (
-    <div className="flex flex-col px-4 py-2.5 border-r border-line last:border-r-0 min-w-[110px]">
-      <span className="text-[11px] uppercase tracking-wider text-faint">{k}</span>
-      <span className={`text-[18px] font-semibold font-mono tabular ${tone ?? ""}`}>{v}</span>
+    <div className="flex flex-col px-5 py-3 border-r border-line last:border-r-0 min-w-[110px]">
+      <span className="text-2xs uppercase tracking-wider text-faint">{k}</span>
+      <span className={`text-lg font-semibold tabular ${tone ?? ""}`}>{v}</span>
     </div>
   );
 }
 
-/** Scores as "name 100%" chips; the reason is the tooltip. */
+/** Scores as "name 100%" chips that wrap inside their column; the reason is the tooltip. */
 export function ScoreChips({ scores }: { scores: Record<string, Score> | null | undefined }) {
   const entries = Object.entries(scores ?? {});
   if (entries.length === 0) return <span className="text-faint">—</span>;
   return (
-    <span className="flex flex-col gap-0.5 text-[12px]">
+    <span className="flex flex-col gap-0.5 text-xs min-w-0">
       {entries.map(([name, s]) => (
-        <span key={name} className="whitespace-nowrap" title={s.reason}>
-          <span className="text-faint">{name}</span>{" "}
-          <span className={`font-mono tabular ${scoreTone(s.score)}`}>{fmtScore(s.score)}</span>
+        <span key={name} className="flex items-baseline gap-1 min-w-0" title={s.reason ?? name}>
+          <span className="text-faint truncate">{name}</span>
+          <span className={`font-mono tabular shrink-0 ${scoreTone(s.score)}`}>
+            {fmtScore(s.score)}
+          </span>
         </span>
       ))}
     </span>

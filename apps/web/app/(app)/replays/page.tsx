@@ -1,5 +1,6 @@
 import { listReplayBatches } from "@agentscope/db";
 import Link from "next/link";
+import { PageHeader } from "@/components/ui";
 import { fmtAgo } from "@/lib/format";
 import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
@@ -16,22 +17,17 @@ export default async function ReplaysPage({
   const batches = await listReplayBatches(db, project.projectId);
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="flex items-center gap-3 px-4 h-11 border-b border-line">
-        <h1 className="font-semibold text-[14px]">Batch replays</h1>
-        <span className="text-faint tabular">{batches.length}</span>
-        <span className="ml-auto text-faint text-xs hidden md:inline">
-          Start one from a version on Prompts or from an issue
-        </span>
-      </div>
+      <PageHeader
+        title="Batch replays"
+        description="One prompt edit tested on up to 50 real runs. Tools aren't called again: recorded results are reused. Start one from a version on Prompts or from an issue."
+      />
       {error === "no-runs" && (
-        <p className="mx-4 mt-3 text-error text-[12px]">
-          No replayable runs found for that source.
-        </p>
+        <p className="mx-6 mt-3 text-error text-xs">No replayable runs found for that source.</p>
       )}
       {batches.length === 0 ? (
-        <div className="flex-1 grid place-items-center p-8">
-          <div className="max-w-lg flex flex-col gap-3 text-muted">
-            <h2 className="text-[15px] font-semibold text-fg">No batch replays yet</h2>
+        <div className="px-6 py-8">
+          <div className="max-w-xl flex flex-col gap-3 text-muted border border-dashed border-line-strong rounded-panel px-6 py-8">
+            <h2 className="text-md font-semibold text-fg">No batch replays yet</h2>
             <p>
               Test a prompt change on real traffic before you ship it: pick a prompt version on{" "}
               <Link href="/prompts" className="text-accent hover:underline">
@@ -46,8 +42,8 @@ export default async function ReplaysPage({
         <div className="flex-1 overflow-auto">
           <table className="w-full min-w-[700px] border-collapse">
             <thead className="sticky top-0 bg-bg z-10">
-              <tr className="text-left text-[11px] uppercase tracking-wider text-faint">
-                <th className="font-medium px-4 py-2">Batch</th>
+              <tr className="text-left text-2xs uppercase tracking-wider text-faint">
+                <th className="font-medium pl-6 pr-4 py-2">Batch</th>
                 <th className="font-medium py-2 pr-4 text-right">Runs</th>
                 <th className="font-medium py-2 pr-4 text-right">Fixed</th>
                 <th className="font-medium py-2 pr-4 text-right">Broke</th>
@@ -57,7 +53,7 @@ export default async function ReplaysPage({
             <tbody>
               {batches.map((b) => (
                 <tr key={b.id} className="group relative border-t border-line hover:bg-raised">
-                  <td className="px-4 py-2.5">
+                  <td className="pl-6 pr-4 py-2.5">
                     <Link
                       href={`/replays/${b.id}`}
                       className="font-medium group-hover:text-accent after:absolute after:inset-0"

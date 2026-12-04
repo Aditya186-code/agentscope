@@ -24,3 +24,24 @@ export const scoreTone = (n: number | null | undefined) =>
 
 export const fmtDelta = (d: number | null | undefined) =>
   d == null || Math.abs(d) < 1e-9 ? "±0" : `${d > 0 ? "+" : "−"}${Math.round(Math.abs(d) * 100)}`;
+
+/**
+ * Auto baseline: each experiment's previous run on the same dataset (by time).
+ * Rows may come in any order; experiments without a dataset have no baseline.
+ */
+export function previousRuns(
+  rows: { id: string; datasetId: string | null; createdAt: Date | string }[],
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const sorted = [...rows].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
+  );
+  const last = new Map<string, string>();
+  for (const r of sorted) {
+    if (!r.datasetId) continue;
+    const prev = last.get(r.datasetId);
+    if (prev) out.set(r.id, prev);
+    last.set(r.datasetId, r.id);
+  }
+  return out;
+}

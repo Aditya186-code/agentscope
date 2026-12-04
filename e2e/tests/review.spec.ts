@@ -2,8 +2,38 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { createKey, INGEST, signUp } from "./helpers";
 
-async function sendRun(key: string, o: { ask: string; answer?: string; error?: string }) {
+async function sendRun(
+  key: string,
+  o: { ask: string; answer?: string; error?: string; answerInStep?: boolean },
+) {
   const id = randomUUID();
+  // Optionally the answer lives only on a child LLM step (the root records no output).
+  const step = o.answerInStep
+    ? [
+        {
+          type: "span-start",
+          span: {
+            id: `${id}-llm`,
+            traceId: id,
+            parentId: id,
+            name: "claude",
+            type: "llm",
+            startTime: new Date(Date.now() - 9_900).toISOString(),
+            input: { message: o.ask },
+          },
+        },
+        {
+          type: "span-end",
+          span: {
+            id: `${id}-llm`,
+            traceId: id,
+            endTime: new Date(Date.now() - 9_700).toISOString(),
+            output: o.answer,
+            status: "ok",
+          },
+        },
+      ]
+    : [];
   const t = (ms: number) => new Date(Date.now() - 10_000 + ms).toISOString();
   const res = await fetch(`${INGEST}/v1/ingest`, {
     method: "POST",
@@ -27,11 +57,12 @@ async function sendRun(key: string, o: { ask: string; answer?: string; error?: s
             id,
             traceId: id,
             endTime: t(400),
-            output: o.answer,
+            output: o.answerInStep ? undefined : o.answer,
             status: o.error ? "error" : "ok",
             errorMessage: o.error,
           },
         },
+        ...step,
       ],
     }),
   });
@@ -45,7 +76,11 @@ test("review queue: queue failed runs and a run from its page, judge with keys, 
   await signUp(page);
   const key = await createKey(page);
   await sendRun(key, { ask: "Cancel order 77", error: "OrderNotFound: 77" });
-  const okRun = await sendRun(key, { ask: "Where is order 12?", answer: "It ships Friday." });
+  const okRun = await sendRun(key, {
+    ask: "Where is order 12?",
+    answer: "It ships Friday.",
+    answerInStep: true,
+  });
 
   await page.goto("/datasets");
   await page.locator("#new-dataset").fill("reviewed");
@@ -73,6 +108,8 @@ test("review queue: queue failed runs and a run from its page, judge with keys, 
 
   // First in queue: the manual one. Good → added to the dataset with its output.
   await expect(page.getByText("Where is order 12?")).toBeVisible();
+  // The root has no output: the reviewer sees the answer from the LLM step, not "(no output)".
+  await expect(page.getByText("It ships Friday.")).toBeVisible();
   await page.locator("#review-dataset").selectOption({ label: "reviewed" });
   await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("g");

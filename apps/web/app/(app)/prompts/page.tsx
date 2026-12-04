@@ -1,5 +1,6 @@
 import { traceQuality } from "@agentscope/db";
 import Link from "next/link";
+import { buttonClass, PageHeader, Segmented } from "@/components/ui";
 import { fmtAgo, fmtCost, fmtDuration, fmtTokens } from "@/lib/format";
 import { systemText, toolNames } from "@/lib/prompts";
 import { db, store } from "@/lib/server";
@@ -46,33 +47,30 @@ export default async function PromptsPage({
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
-      <div className="flex items-center gap-3 px-4 h-11 border-b border-line">
-        <h1 className="font-semibold text-[14px]">Prompts</h1>
-        <nav className="flex gap-1 ml-2" aria-label="Time range">
-          {(Object.keys(RANGES) as Range[]).map((r) => (
-            <Link
-              key={r}
-              href={r === "30d" ? "/prompts" : `/prompts?range=${r}`}
-              aria-current={r === range ? "page" : undefined}
-              className={`px-2 py-0.5 rounded-md text-[12px] ${r === range ? "bg-raised text-fg" : "text-muted hover:text-fg"}`}
-            >
-              {r}
-            </Link>
-          ))}
-        </nav>
-        <span className="text-faint tabular">{versions.length}</span>
-        <span className="ml-auto text-faint text-xs hidden lg:inline">
-          A version = the system prompt + tools of an LLM call, detected automatically
-        </span>
-        <Link href="/replays" className="text-[12px] text-muted hover:text-fg ml-2 lg:ml-0">
-          Batch replays
-        </Link>
-      </div>
+      <PageHeader
+        title="Prompts"
+        description="Every system prompt + tools combination in your traffic, detected automatically, with how each version did."
+        actions={
+          <Link href="/replays" className={buttonClass("secondary", "sm")}>
+            Batch replays
+          </Link>
+        }
+      >
+        <Segmented
+          label="Time range"
+          items={(Object.keys(RANGES) as Range[]).map((r) => ({
+            href: r === "30d" ? "/prompts" : `/prompts?range=${r}`,
+            label: `Last ${r}`,
+            active: r === range,
+            count: r === range ? versions.length : undefined,
+          }))}
+        />
+      </PageHeader>
 
       {versions.length === 0 ? (
-        <div className="flex-1 grid place-items-center p-8">
-          <div className="max-w-lg flex flex-col gap-3 text-muted">
-            <h2 className="text-[15px] font-semibold text-fg">No prompt versions yet</h2>
+        <div className="px-6 py-8">
+          <div className="max-w-xl flex flex-col gap-3 text-muted border border-dashed border-line-strong rounded-panel px-6 py-8">
+            <h2 className="text-md font-semibold text-fg">No prompt versions yet</h2>
             <p>
               Every LLM call recorded by <code className="font-mono">wrapAnthropic</code>,{" "}
               <code className="font-mono">wrapOpenAI</code> or OpenTelemetry is tagged with a hash
@@ -91,7 +89,7 @@ export default async function PromptsPage({
           <table className="w-full min-w-[900px] border-collapse">
             <thead className="sticky top-0 bg-bg z-10">
               <tr className="text-left text-[11px] uppercase tracking-wider text-faint">
-                <th className="font-medium px-4 py-2">Version</th>
+                <th className="font-medium pl-6 pr-4 py-2">Version</th>
                 <th className="font-medium py-2 pr-4 text-right">Calls</th>
                 <th className="font-medium py-2 pr-4 text-right">Errors</th>
                 <th className="font-medium py-2 pr-4 text-right">Avg latency</th>
@@ -108,7 +106,7 @@ export default async function PromptsPage({
                 const issueRate = v.traces && d ? d.issueRuns / v.traces : 0;
                 return (
                   <tr key={v.version} className="border-t border-line align-top">
-                    <td className="px-4 py-2.5 max-w-[520px]">
+                    <td className="pl-6 pr-4 py-2.5 max-w-[520px]">
                       <details className="group">
                         <summary className="cursor-pointer list-none flex flex-col gap-0.5">
                           <span className="flex items-center gap-2">
