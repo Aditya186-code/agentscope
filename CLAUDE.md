@@ -47,6 +47,7 @@ Pages ship 133–141 KB gz today (React + Next runtime is ~125 KB of that), so t
 - `pnpm check` — lint + typecheck + tests (needs infra up: db tests use the `agentscope_test` database)
 - `pnpm format` — auto-fix formatting and imports
 - `pnpm e2e` — Playwright suite for critical flows (`e2e/`; reuses or starts `pnpm dev`; deletes its e2e-* users)
+- `scripts/public-up.sh` / `scripts/public-down.sh` — put the prod stack online via Cloudflare Tunnel at agentscope.aditya-khanal.com.np, or take it down (secrets in `~/.agentscope-public/`, see docs/guide/deploy.md)
 - `curl localhost:4000/health` — confirms ingest + Postgres + Redis are up
 - Ingest needs `Authorization: Bearer $AGENTSCOPE_API_KEY` (key lives in `.env`)
 

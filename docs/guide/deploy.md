@@ -79,6 +79,27 @@ Example configs are in `deploy/fly/` (`ingest.fly.toml`, `worker.fly.toml`, `web
 
 GitHub sign-in (optional): create an OAuth app with the callback `<BETTER_AUTH_URL>/api/auth/callback/github`, then `fly secrets set -a agentscope-web GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=...`.
 
+## 2b. From your own machine: Cloudflare Tunnel
+
+Puts the Compose stack online at `https://<your host>` without a server or open ports. It's only up while the machine is on, so use it for demos and personal use.
+
+```sh
+scripts/public-up.sh     # start or update (AGENTSCOPE_HOST=agentscope.example.com to change the host)
+scripts/public-down.sh   # stop; data is kept (--purge deletes it)
+```
+
+The first run opens a Cloudflare login link: pick the zone that holds the host. It then:
+
+- creates a tunnel and a proxied DNS record
+- writes fresh secrets to `~/.agentscope-public/env` (back this file up)
+- builds and starts the stack plus `cloudflared` (`deploy/tunnel/docker-compose.tunnel.yml`)
+
+Routing uses one hostname: `/v1/*` and `/health` go to ingest, everything else to the dashboard. The SDK endpoint is therefore the same URL as the dashboard.
+
+Sign-up starts open. Once you've created your account, set `AGENTSCOPE_DISABLE_SIGNUP=true` in `~/.agentscope-public/env` and run `public-up.sh` again.
+
+Credentials stay outside the repo, in `~/.cloudflared/` and `~/.agentscope-public/`. Host ports 3300 and 4400 avoid clashing with `pnpm dev`.
+
 ## 3. Checklist
 
 - [ ] **Secrets are random and not reused:** `BETTER_AUTH_SECRET` (≥ 32 chars), `AGENTSCOPE_ENCRYPTION_KEY` (`openssl rand -base64 32`), and the database passwords. Store them as platform secrets, never in the image or the repo.
