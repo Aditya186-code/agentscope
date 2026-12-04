@@ -22,11 +22,10 @@ function fakeAnthropic() {
       const sawResult =
         Array.isArray(last?.content) &&
         last.content.some((b: { type: string }) => b.type === "tool_result");
-      // "Why did this fail?": answer with the forced report_cause tool, blaming the first llm span.
-      const llmSpan =
-        r.tool_choice?.name === "report_cause"
-          ? /\[span (\S+)\] llm/.exec(String(last?.content))?.[1]
-          : undefined;
+      // "Why did this fail?": answer with the report_cause tool, blaming the first llm span.
+      const llmSpan = r.tools?.some((t: { name?: string }) => t.name === "report_cause")
+        ? /\[span (\S+)\] llm/.exec(String(last?.content))?.[1]
+        : undefined;
       const block = llmSpan
         ? {
             start: { type: "tool_use", id: "toolu_why", name: "report_cause", input: {} },

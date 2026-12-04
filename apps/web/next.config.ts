@@ -16,6 +16,8 @@ const config: NextConfig = {
     "@agentscope/evals",
   ],
   poweredByHeader: false,
+  // The dev-only Next badge would cover the sidebar's user menu.
+  devIndicators: { position: "bottom-right" },
   output: "standalone",
   experimental: {
     // Keep visited dynamic pages in the client router cache for 30 s, so going back and

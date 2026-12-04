@@ -42,17 +42,3 @@ export function PaletteHost({
     />
   ) : null;
 }
-
-export function PaletteButton() {
-  return (
-    <button
-      type="button"
-      onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE_EVENT))}
-      className="hidden md:flex shrink-0 items-center gap-2 h-7 px-2 rounded-md border border-line text-faint hover:text-fg hover:border-faint whitespace-nowrap"
-      aria-label="Open command palette"
-    >
-      <span className="text-[12px] hidden xl:inline">Search or jump to…</span>
-      <kbd>⌘K</kbd>
-    </button>
-  );
-}

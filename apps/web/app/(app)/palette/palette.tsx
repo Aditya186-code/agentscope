@@ -34,18 +34,18 @@ export function Palette({
     const go = (href: string) => () => router.push(href);
     return [
       {
+        id: "go-home",
+        group: "Go to",
+        title: "Home",
+        keywords: "overview dashboard charts stats what's broken",
+        run: go("/overview"),
+      },
+      {
         id: "go-traces",
         group: "Go to",
         title: "Traces",
-        keywords: "runs list home",
+        keywords: "runs list",
         run: go("/traces"),
-      },
-      {
-        id: "go-issues",
-        group: "Go to",
-        title: "Issues",
-        keywords: "problems loops failures errors detected",
-        run: go("/issues"),
       },
       {
         id: "go-sessions",
@@ -55,6 +55,13 @@ export function Palette({
         run: go("/sessions"),
       },
       {
+        id: "go-issues",
+        group: "Go to",
+        title: "Issues",
+        keywords: "problems loops failures errors detected",
+        run: go("/issues"),
+      },
+      {
         id: "go-review",
         group: "Go to",
         title: "Review queue",
@@ -62,32 +69,18 @@ export function Palette({
         run: go("/review"),
       },
       {
+        id: "go-replays",
+        group: "Go to",
+        title: "Replays",
+        keywords: "replay batch many runs prompt change regression test compare",
+        run: go("/replays"),
+      },
+      {
         id: "go-prompts",
         group: "Go to",
         title: "Prompts",
         keywords: "prompt versions system prompt compare regressions",
         run: go("/prompts"),
-      },
-      {
-        id: "go-replays",
-        group: "Go to",
-        title: "Batch replays",
-        keywords: "replay many runs prompt change regression test",
-        run: go("/replays"),
-      },
-      ...(["light", "dark", "system"] as const).map((t) => ({
-        id: `theme-${t}`,
-        group: "Account" as const,
-        title: t === "system" ? "Theme: match system" : `Theme: ${t}`,
-        keywords: "appearance dark mode light mode color scheme",
-        run: () => setTheme(t),
-      })),
-      {
-        id: "go-overview",
-        group: "Go to",
-        title: "Overview",
-        keywords: "charts dashboard stats",
-        run: go("/overview"),
       },
       {
         id: "go-datasets",
@@ -104,10 +97,17 @@ export function Palette({
         run: go("/experiments"),
       },
       {
+        id: "go-docs",
+        group: "Go to",
+        title: "Docs",
+        keywords: "documentation guide help sdk",
+        run: go("/docs"),
+      },
+      {
         id: "go-settings",
         group: "Go to",
         title: "Settings",
-        keywords: "api keys project",
+        keywords: "api keys project model provider alerts privacy",
         run: go("/settings"),
       },
       {
@@ -175,6 +175,13 @@ export function Palette({
             }
           },
         })),
+      ...(["light", "dark", "system"] as const).map((t) => ({
+        id: `theme-${t}`,
+        group: "Account" as const,
+        title: t === "system" ? "Theme: match system" : `Theme: ${t}`,
+        keywords: "appearance dark mode light mode color scheme",
+        run: () => setTheme(t),
+      })),
       {
         id: "sign-out",
         group: "Account",
