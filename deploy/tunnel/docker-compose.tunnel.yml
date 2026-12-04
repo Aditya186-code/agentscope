@@ -1,0 +1,18 @@
+# Adds a Cloudflare Tunnel to docker-compose.prod.yml, so the stack is public over HTTPS
+# without opening any port. Used by scripts/public-up.sh. Do not run by hand.
+#
+# Tunnel config + credentials live outside the repo, in $AGENTSCOPE_PUBLIC_DIR
+# (default ~/.agentscope-public), mounted read-only.
+
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.12.0
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "--config", "/etc/agentscope/tunnel.yml", "run"]
+    # Run as the host user so it can read the 0600 credentials file.
+    user: "${HOST_UID:?}:${HOST_GID:?}"
+    volumes:
+      - ${AGENTSCOPE_PUBLIC_DIR:?}/tunnel:/etc/agentscope:ro
+    depends_on:
+      web: { condition: service_started }
+      ingest: { condition: service_started }
