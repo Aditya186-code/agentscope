@@ -62,7 +62,7 @@ export default async function TracesPage({
         <span className="ml-auto text-faint text-xs">Updates every 5 s</span>
       </div>
       {(traces.length > 0 || filtered || cursor) && (
-        <FilterBar filters={filters.url} facets={facets} />
+        <FilterBar filters={filters.url} facets={facets} projectId={project.projectId} />
       )}
 
       {traces.length === 0 ? (
@@ -81,16 +81,17 @@ export default async function TracesPage({
         )
       ) : (
         <div className="flex-1 overflow-auto">
-          <table className="w-full min-w-[760px] border-collapse">
+          <table className="w-full min-w-[900px] border-collapse">
             <thead className="sticky top-0 bg-bg z-10">
               <tr className="text-left text-[11px] uppercase tracking-wider text-faint">
-                <th className="font-medium px-4 py-2 w-6" aria-label="Status" />
-                <th className="font-medium py-2 pr-4">Trace</th>
+                <th className="font-medium pl-4 pr-3 py-2 w-[104px]">Status</th>
+                <th className="font-medium py-2 pr-4">Run</th>
                 <th className="font-medium py-2 pr-4">Input</th>
-                <th className="font-medium py-2 pr-4 text-right">Spans</th>
+                <th className="font-medium py-2 pr-4 text-right">Steps</th>
                 <th className="font-medium py-2 pr-4 text-right">Duration</th>
                 <th className="font-medium py-2 pr-4 text-right">Tokens</th>
                 <th className="font-medium py-2 pr-4 text-right">Cost</th>
+                <th className="font-medium py-2 pr-4">User</th>
                 <th className="font-medium py-2 pr-4 text-right">Started</th>
               </tr>
             </thead>
@@ -100,13 +101,20 @@ export default async function TracesPage({
                   key={t.traceId}
                   data-row
                   data-href={`/traces/${t.traceId}`}
-                  className="group relative border-t border-line hover:bg-raised data-[active=true]:bg-accent-soft cursor-pointer"
+                  className={`group relative border-t border-line hover:bg-raised data-[active=true]:bg-accent-soft cursor-pointer ${t.status === "error" ? "shadow-[inset_2px_0_0_var(--color-error)]" : ""}`}
                 >
-                  <td className="px-4 py-2">
-                    <span
-                      className={`block size-2 rounded-full ${t.status === "error" ? "bg-error" : "bg-ok"}`}
-                      title={t.status === "error" ? "Has errors" : "OK"}
-                    />
+                  <td className="pl-4 pr-3 py-2 whitespace-nowrap text-xs">
+                    {t.status === "error" ? (
+                      <span className="inline-flex items-center gap-1.5 text-error font-medium">
+                        <XIcon />
+                        {t.errorCount > 1 ? `${t.errorCount} failed` : "Failed"}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-muted">
+                        <CheckIcon />
+                        OK
+                      </span>
+                    )}
                   </td>
                   <td className="py-2 pr-4 whitespace-nowrap">
                     <Link
@@ -118,9 +126,14 @@ export default async function TracesPage({
                       {t.name ?? "(unnamed)"}
                     </Link>
                     {t.tags?.map((tag) => (
-                      <span key={tag} className="ml-2 text-[11px] text-faint font-mono">
+                      <Link
+                        key={tag}
+                        href={tracesHref({ ...filters.url, tag })}
+                        title={`Only runs tagged ${tag}`}
+                        className="relative z-[1] ml-2 text-[11px] text-faint font-mono hover:text-accent hover:underline"
+                      >
                         {tag}
-                      </span>
+                      </Link>
                     ))}
                   </td>
                   <td className="py-2 pr-4 text-muted max-w-[420px] truncate">
@@ -136,6 +149,19 @@ export default async function TracesPage({
                     {fmtTokens(t.totalTokens)}
                   </td>
                   <td className="py-2 pr-4 text-right font-mono tabular">{fmtCost(t.costUsd)}</td>
+                  <td className="py-2 pr-4 max-w-[140px] truncate text-xs font-mono">
+                    {t.userId ? (
+                      <Link
+                        href={tracesHref({ ...filters.url, user: t.userId })}
+                        title={`Only runs by ${t.userId}`}
+                        className="relative z-[1] text-muted hover:text-accent hover:underline"
+                      >
+                        {t.userId}
+                      </Link>
+                    ) : (
+                      <span className="text-faint">—</span>
+                    )}
+                  </td>
                   <td
                     className="py-2 pr-4 text-right text-muted whitespace-nowrap"
                     title={t.startTime?.toISOString()}
@@ -194,3 +220,28 @@ function fmtWindow(from: number, to: number) {
     ? `${day(from)}, ${time(from)} – ${time(to)}`
     : `${day(from)} ${time(from)} – ${day(to)} ${time(to)}`;
 }
+
+const CheckIcon = () => (
+  <svg
+    viewBox="0 0 12 12"
+    className="size-3"
+    aria-hidden
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+  >
+    <path d="M2.5 6.5l2.2 2.2 4.8-5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+const XIcon = () => (
+  <svg
+    viewBox="0 0 12 12"
+    className="size-3"
+    aria-hidden
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+  >
+    <path d="M3 3l6 6M9 3l-6 6" strokeLinecap="round" />
+  </svg>
+);

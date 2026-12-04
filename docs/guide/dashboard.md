@@ -44,25 +44,29 @@ Present on every signed-in page. `[` collapses it to icons (remembered); on phon
 
 ### Traces list (`/traces`)
 
-Newest traces first, 50 per page, with **Older traces →** / **← Newest** links (cursor pagination). Columns: status dot (red if any span in the trace failed), name and tags, input preview, span count, duration, tokens, cost, start time (relative; hover for the exact time). The whole row is clickable. The list refreshes every 5 s while the tab is visible and you're on the first page.
+Newest traces first, 50 per page, with **Older traces →** / **← Newest** links (cursor pagination). Columns: status (✓ OK, or ✕ Failed / "N failed" with the number of failed steps; failed rows also get a red edge), run name and tags, input preview, step count, duration, tokens, cost, user, start time (relative; hover for the exact time). The whole row is clickable; clicking a tag or user filters by it. The list refreshes every 5 s while the tab is visible and you're on the first page.
 
 When the project has no traces, the page shows the three setup steps (create a key, add it to your agent, run it).
 
 #### Filters
 
-| Control  | URL param | Matches                                                                                                                                                                                       |
-| -------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Search   | `q`       | the run name and every step's input, output and error message, case-insensitive. `input:refund` or `output:"not found"` narrows it to inputs or outputs. Applied 250 ms after you stop typing |
-| Status   | `status`  | `ok` or `error` (a trace is an error if any span failed)                                                                                                                                      |
-| Time     | `range`   | `15m`, `1h`, `24h`, `7d`, `30d` (traces started within that window)                                                                                                                           |
-| Agent    | `name`    | exact root span name                                                                                                                                                                          |
-| Model    | `model`   | any span in the trace used this model                                                                                                                                                         |
-| Tag      | `tag`     | root span has this tag                                                                                                                                                                        |
-| User     | `user`    | root span `userId`                                                                                                                                                                            |
-| Cost ≥ $ | `cost`    | total trace cost in USD, e.g. `0.05`                                                                                                                                                          |
-| Time ≥ s | `dur`     | root span duration in seconds, e.g. `2.5`                                                                                                                                                     |
+One **query bar** holds every filter as text, e.g. `status:error model:claude-opus-5-5 cost>0.05 refund`. Words search the runs; `key:value` tokens filter. Keys: `status:` (`error`/`ok`), `agent:` (or `name:`), `model:`, `tag:`, `user:`, `session:`, `prompt:`, `last:` (or `range:`), `cost>` (USD), `dur>` (seconds). Quote values with spaces (`agent:"store assistant"`). Focusing the bar shows clickable examples. The Status, Time, Agent, Model and Tag controls next to it write the same filters, and the bar rewrites itself to match. `×` clears everything.
 
-The Agent, Model and Tag dropdowns are filled from the last 30 days of data. Cost, duration and user apply on `Enter` or when the field loses focus. **Clear N filters** resets everything; active filters are highlighted.
+**Views** saves the current filters under a name (kept per project in this browser) and offers quick views: errors in the last hour, errors today, slow (≥ 10 s), expensive (≥ $0.05).
+
+| Filter  | URL param | Matches                                                                                                                                                                                       |
+| ------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Words   | `q`       | the run name and every step's input, output and error message, case-insensitive. `input:refund` or `output:"not found"` narrows it to inputs or outputs. Applied 250 ms after you stop typing |
+| Status  | `status`  | `ok` or `error` (a trace is an error if any span failed)                                                                                                                                      |
+| Time    | `range`   | `15m`, `1h`, `24h`, `7d`, `30d` (traces started within that window)                                                                                                                           |
+| Agent   | `name`    | exact root span name                                                                                                                                                                          |
+| Model   | `model`   | any span in the trace used this model                                                                                                                                                         |
+| Tag     | `tag`     | root span has this tag                                                                                                                                                                        |
+| User    | `user`    | root span `userId`                                                                                                                                                                            |
+| `cost>` | `cost`    | total trace cost in USD, e.g. `0.05`                                                                                                                                                          |
+| `dur>`  | `dur`     | root span duration in seconds, e.g. `2.5`                                                                                                                                                     |
+
+The Agent, Model and Tag dropdowns are filled from the last 30 days of data. The bar applies 250 ms after you stop typing (or on `Enter`); half-typed tokens like `status:err` are ignored rather than searched. Active controls are highlighted.
 
 All filter state lives in the URL, so reload, the back button and shared links work, and pagination keeps the filters. For example, errors in the last hour costing at least $0.05:
 

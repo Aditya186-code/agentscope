@@ -38,8 +38,11 @@ The loop AgentScope is built around: **see what happened → find what's broken 
 ### Traces list and search
 
 - **What it does:** lists every run, with filters for status, agent, model, tag, user, session, prompt version, cost and duration. Full-text search covers every step's input, output and error.
-- **Try it:** search `4471` to find the run where a customer asked about a missing order. Use `input:` or `output:` to search only one side.
+- **Try it:** search `4471` to find the run where a customer asked about a missing order. Then try `status:error 4471`, or `output:"not found"` to search only outputs.
 - **Best use:**
+  - One query bar does it all: `status:error model:claude-opus-5-5 cost>0.05 user:maya`.
+  - Save what you check often under **Views** (errors in the last hour is built in).
+  - Each failed run shows how many steps failed; click a user or tag in a row to filter by it.
   - Keyboard: `/` to search, `j`/`k` to move, `Enter` to open.
   - **⌘K → "Errors in the last hour"** is the fastest triage.
 
