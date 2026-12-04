@@ -68,7 +68,7 @@ describe("explain", () => {
 
   it("forces the report tool", () => {
     const req = explainRequest(spans);
-    expect(req.tool_choice).toEqual({ type: "tool", name: "report_cause" });
+    expect(req.tool_choice).toEqual({ type: "auto" }); // forced choice is rejected by newer models
     expect(req.messages[0]?.content).toContain("[span tool1]");
   });
 
