@@ -5,6 +5,17 @@
 # (default ~/.agentscope-public), mounted read-only.
 
 services:
+  # Build on the host network: the default build bridge falls back to public DNS
+  # servers that some networks block (next/font fetches fonts at build time).
+  migrate:
+    build: { context: ., target: migrate, network: host }
+  ingest:
+    build: { context: ., target: ingest, network: host }
+  worker:
+    build: { context: ., target: worker, network: host }
+  web:
+    build: { context: ., target: web, network: host }
+
   cloudflared:
     image: cloudflare/cloudflared:2026.12.0
     restart: unless-stopped
