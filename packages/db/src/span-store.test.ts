@@ -255,12 +255,14 @@ describe.each(stores)("%s span store", (_kind, store) => {
       expect(first.traces.map((t) => t.traceId)).toEqual(["t3", "t2"]);
       expect(first.traces[0]).toMatchObject({
         spanCount: 2,
+        errorCount: 0,
         totalTokens: 1100,
         durationMs: 1000,
         status: "ok",
       });
       expect(first.traces[0]?.costUsd).toBeCloseTo(0.006);
       expect(first.traces[1]?.status).toBe("error"); // child error bubbles up
+      expect(first.traces[1]?.errorCount).toBe(1);
       const second = await store.listTraces(pid, { limit: 2, cursor: first.nextCursor });
       expect(second.traces.map((t) => t.traceId)).toEqual(["t1"]);
       expect(second.nextCursor).toBeNull();

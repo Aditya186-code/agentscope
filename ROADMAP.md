@@ -2,7 +2,7 @@
 
 Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
 
-**Current focus:** UI redesign (`docs/design/redesign.md`), phases 1 (foundation), 1b (Production/Evals switch) 2 (Home + charts) and 3 (Trace page) done; next: Traces list. Before that: research-backed features (`docs/research/post-week-8-roadmap.md`). Day logs: `docs/log/`
+**Current focus:** UI redesign (`docs/design/redesign.md`), phases 1 (foundation), 1b (Production/Evals switch) 2 (Home + charts), 3 (Trace page) and 4 (Traces list: query bar, saved views, failed-step count) done; next: Issues + Sessions. Before that: research-backed features (`docs/research/post-week-8-roadmap.md`). Day logs: `docs/log/`
 
 ---
 
@@ -108,6 +108,7 @@ Each week ends with a **demo** — something I can show working. Tick boxes as I
 
 ## Later (month 3+)
 
+- Traces list: sortable columns (cost, duration) with a matching cursor; shared (team) saved views.
 - Live replay via user-hosted tool endpoint
 - Team roles, usage-based billing, self-host Helm chart
 - From `docs/research/post-week-8-roadmap.md` (Dec 2026 competitive research):

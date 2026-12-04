@@ -570,6 +570,23 @@ export class ClickHouseSpanStore implements SpanStore {
       total_tokens: string | number;
       cost_usd: number;
     }>();
+    // Failed-step counts, only for traces that failed (usually a handful per page).
+    const failed = rows.filter((r) => r.has_error).map((r) => r.trace_id);
+    const errCounts = new Map<string, number>();
+    if (failed.length) {
+      const es = await this.ch
+        .query({
+          query: `SELECT trace_id, countIf(st = 'error') AS n FROM (
+                    SELECT trace_id, span_id, anyLast(status) AS st FROM spans
+                    WHERE project_id = {projectId:String} AND trace_id IN {ids:Array(String)}
+                    GROUP BY trace_id, span_id)
+                  GROUP BY trace_id`,
+          query_params: { projectId, ids: failed },
+          format: "JSONEachRow",
+        })
+        .then((r) => r.json<{ trace_id: string; n: string | number }>());
+      for (const e of es) errCounts.set(e.trace_id, Number(e.n));
+    }
     const traces: TraceSummary[] = rows.map((r) => {
       const start = fromCh(r.start_time);
       const end = fromCh(r.end_time);
@@ -582,6 +599,7 @@ export class ClickHouseSpanStore implements SpanStore {
         startTime: start,
         durationMs: start && end ? end.getTime() - start.getTime() : null,
         spanCount: Number(r.span_count),
+        errorCount: errCounts.get(r.trace_id) ?? 0,
         totalTokens: Number(r.total_tokens),
         costUsd: r.cost_usd > 0 ? r.cost_usd : null,
         userId: r.user_id,

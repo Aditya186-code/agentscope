@@ -14,6 +14,8 @@ export interface TraceSummary {
   startTime: Date | null;
   durationMs: number | null;
   spanCount: number;
+  /** Steps that failed (0 when none). */
+  errorCount: number;
   totalTokens: number;
   costUsd: number | null;
   userId: string | null;
@@ -367,6 +369,7 @@ export class PostgresSpanStore implements SpanStore {
       start_time: string | null;
       end_time: string | null;
       span_count: number;
+      error_count: number;
       total_tokens: string | null;
       cost_usd: string | null;
       has_error: boolean;
@@ -374,14 +377,15 @@ export class PostgresSpanStore implements SpanStore {
       tags: string[] | null;
     }>(sql`
       select r.trace_id, r.id as root_span_id, r.name, r.input, r.status, r.start_time, r.end_time,
-             r.user_id, r.tags, a.span_count, a.total_tokens, a.cost_usd, a.has_error
+             r.user_id, r.tags, a.span_count, a.error_count, a.total_tokens, a.cost_usd, a.has_error
       from spans r
       cross join lateral (
         select count(*)::int as span_count,
                sum(coalesce(s.prompt_tokens,0) + coalesce(s.completion_tokens,0)
                  + coalesce(s.cache_read_tokens,0) + coalesce(s.cache_write_tokens,0)) as total_tokens,
                sum(s.cost_usd) as cost_usd,
-               bool_or(s.status = 'error') as has_error
+               bool_or(s.status = 'error') as has_error,
+               (count(*) filter (where s.status = 'error'))::int as error_count
         from spans s
         where s.project_id = r.project_id and s.trace_id = r.trace_id
       ) a
@@ -406,6 +410,7 @@ export class PostgresSpanStore implements SpanStore {
         startTime: start,
         durationMs: start && end ? end.getTime() - start.getTime() : null,
         spanCount: r.span_count,
+        errorCount: r.error_count,
         totalTokens: Number(r.total_tokens ?? 0),
         costUsd: r.cost_usd === null ? null : Number(r.cost_usd),
         userId: r.user_id,
