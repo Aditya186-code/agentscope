@@ -7,6 +7,7 @@ export * from "./components.ts";
 export * from "./evals.ts";
 export * from "./explanations.ts";
 export * from "./feedback.ts";
+export * from "./fixes.ts";
 export * from "./issue-detect.ts";
 export * from "./issues.ts";
 export * from "./merge.ts";

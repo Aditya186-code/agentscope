@@ -10,6 +10,7 @@ import {
   createAlertRule,
   createApiKey,
   createDataset,
+  createFix,
   createProject,
   createReplayBatch,
   createScoreRule,
@@ -22,20 +23,28 @@ import {
   deleteScoreRule,
   deliverAlert,
   enqueueReviews,
+  type FixStatus,
   getAlertRule,
   getDatasetByName,
   getDatasetItem,
   getExplanation,
+  getFix,
+  getIssue,
+  getReplayBatch,
   getReview,
   isUniqueViolation,
   KEY_REVOKED_CHANNEL,
   listDatasets,
+  listIssueTraces,
+  PROMPT_VERSION_ATTR,
+  proposeFix,
   purgeTraces,
   RETENTION_CHOICES,
   recordAlert,
   requestExplanation,
   revokeApiKey,
   setAlertRuleEnabled,
+  setFixStatus,
   setIssueStatus,
   setModelPrice,
   setProjectRedactPii,
@@ -54,7 +63,8 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { ENV_COOKIE, parseEnv } from "@/lib/env";
 import { parseJsonl } from "@/lib/evals";
-import { pickRuns } from "@/lib/replay-batches";
+import { systemText } from "@/lib/prompts";
+import { MAX_BATCH, pickRuns } from "@/lib/replay-batches";
 import { pickForReview, REVIEW_SOURCES, type ReviewSource, rootRun } from "@/lib/reviews";
 import { db, explainQueue, redis, replayQueue, store } from "@/lib/server";
 import { getContext, PROJECT_COOKIE } from "@/lib/session";
@@ -647,27 +657,27 @@ export async function deleteScoreRuleAction(id: string) {
   revalidatePath("/settings");
 }
 
-/** Batch replay (form action): replays up to 50 runs with one edit, then opens the batch. */
-export async function startBatchReplayAction(form: FormData) {
-  const ctx = await context();
-  const pid = ctx.project.projectId;
-  const source = String(form.get("source") ?? "");
-  const system = String(form.get("system") ?? "").slice(0, 200_000);
-  const model = String(form.get("model") ?? "")
-    .trim()
-    .slice(0, 128);
-  const n = Number(form.get("n") ?? 20);
+/** Creates a batch over `source`'s runs with `edits`, enqueues every replay, opens it. */
+async function startBatch(
+  pid: string,
+  source: string,
+  edits: { system?: string; model?: string },
+  n: number,
+  name: string,
+): Promise<never> {
   const picked = await pickRuns(pid, source, Number.isFinite(n) ? n : 20);
   if (!picked || picked.runs.length === 0) redirect("/replays?error=no-runs");
-  const edits: { system?: string; model?: string } = { system };
-  if (model) edits.model = model;
   const items = picked.runs.map((r) => ({
     originalTraceId: r.traceId,
     spanId: r.spanId,
     replayTraceId: `replay-${randomUUID()}`,
   }));
-  const name = String(form.get("name") ?? "").trim() || `New prompt on ${picked.label}`;
-  const batch = await createReplayBatch(db, pid, { name, source, edits, items });
+  const batch = await createReplayBatch(db, pid, {
+    name: name || `New prompt on ${picked.label}`,
+    source,
+    edits,
+    items,
+  });
   const q = replayQueue();
   await Promise.all(
     items.map((i) =>
@@ -681,4 +691,145 @@ export async function startBatchReplayAction(form: FormData) {
     ),
   );
   redirect(`/replays/${batch.id}`);
+}
+
+/** Batch replay (form action): replays up to 50 runs with one edit, then opens the batch. */
+export async function startBatchReplayAction(form: FormData) {
+  const ctx = await context();
+  const system = String(form.get("system") ?? "").slice(0, 200_000);
+  const model = String(form.get("model") ?? "")
+    .trim()
+    .slice(0, 128);
+  const edits: { system?: string; model?: string } = {};
+  if (system) edits.system = system;
+  if (model) edits.model = model;
+  if (!edits.system && !edits.model) redirect("/replays?error=no-edit");
+  await startBatch(
+    ctx.project.projectId,
+    String(form.get("source") ?? ""),
+    edits,
+    Number(form.get("n") ?? 20),
+    String(form.get("name") ?? "").trim(),
+  );
+}
+
+/**
+ * "Test this fix" on an issue: replays the issue's runs with the fix that "Why did this
+ * fail?" suggested for its latest run. The edit is read here, never from the form.
+ */
+export async function testSuggestedFixAction(form: FormData) {
+  const ctx = await context();
+  const pid = ctx.project.projectId;
+  const issueId = String(form.get("issueId") ?? "");
+  const issue = await getIssue(db, pid, issueId);
+  // The latest run, as the issue page shows it (its explanation holds the fix).
+  const [latest] = issue ? await listIssueTraces(db, issue.id, 1) : [];
+  if (!issue || !latest) redirect(`/issues/${issueId}`);
+  const row = await getExplanation(db, pid, latest.traceId);
+  const fix = row?.status === "done" ? (row.result as Explanation | null)?.fix : undefined;
+  const edits: { system?: string; model?: string } = {};
+  if (fix?.system) edits.system = fix.system;
+  if (fix?.model) edits.model = fix.model;
+  if (!edits.system && !edits.model) redirect(`/replays/new?issue=${issue.id}`);
+  await startBatch(
+    pid,
+    `issue:${issue.id}`,
+    edits,
+    Number(form.get("n") ?? 20),
+    `Suggested fix: ${fix?.description ?? issue.title}`.slice(0, 200),
+  );
+}
+
+/**
+ * "Ship this fix" on a batch that fixed runs of an issue and broke none: saves the fixed
+ * runs as a regression dataset (input → the fixed answer) and records the fix for the code.
+ */
+export async function shipFixAction(form: FormData) {
+  const ctx = await context();
+  const pid = ctx.project.projectId;
+  const batch = await getReplayBatch(db, pid, String(form.get("batchId") ?? ""));
+  if (!batch?.source.startsWith("issue:")) redirect("/replays");
+  const issue = await getIssue(db, pid, batch.source.slice("issue:".length));
+  if (!issue) redirect(`/replays/${batch.id}`);
+  const count = (v: string) => batch.items.filter((i) => i.verdict === v).length;
+  const fixed = batch.items.filter((i) => i.verdict === "fixed");
+  const verdict = proposeFix({
+    fixed: fixed.length,
+    broke: count("broke"),
+    pending: batch.items.filter((i) => !i.verdict).length,
+  });
+  if (!verdict.ok) redirect(`/replays/${batch.id}`);
+
+  // What the fix replaced: the replayed step of the first run.
+  const first = batch.items[0];
+  const step = first ? await store.getSpan(pid, first.originalTraceId, first.spanId) : null;
+  const rawModel = (step?.input as { model?: unknown } | undefined)?.model;
+  const before = {
+    system: systemText(step?.input),
+    ...(typeof rawModel === "string" ? { model: rawModel } : {}),
+  };
+  const version = step?.attributes?.[PROMPT_VERSION_ATTR];
+
+  // Regression tests: each fixed run's input, expecting the fixed replay's answer.
+  const items = (
+    await Promise.all(
+      fixed.slice(0, MAX_BATCH).map(async (it) => {
+        const [orig, replay] = await Promise.all([
+          store.getTrace(pid, it.originalTraceId),
+          store.getSpan(pid, it.replayTraceId, `${it.replayTraceId}-root`),
+        ]);
+        const root = orig.find((s) => !s.parentId);
+        if (root?.input === undefined || root.input === null) return null;
+        const out = (replay?.output ?? {}) as { output?: unknown };
+        return {
+          input: root.input,
+          expected: typeof out.output === "string" ? out.output : undefined,
+          sourceTraceId: it.originalTraceId,
+          sourceSpanId: root.id,
+        };
+      }),
+    )
+  ).filter((x) => x !== null);
+  let datasetId: string | null = null;
+  if (items.length) {
+    const name = `issue-${issue.id.slice(0, 8)}-regressions`;
+    datasetId =
+      (await getDatasetByName(db, pid, name))?.id ?? (await createDataset(db, pid, name)).id;
+    await addDatasetItems(db, pid, datasetId, items);
+  }
+
+  await createFix(db, pid, {
+    issueId: issue.id,
+    batchId: batch.id,
+    datasetId,
+    edits: batch.edits,
+    before,
+    promptVersion: typeof version === "string" ? version : null,
+    fixed: fixed.length,
+    broke: count("broke"),
+    total: batch.items.length,
+  });
+  revalidatePath("/datasets");
+  redirect(`/issues/${issue.id}#fixes`);
+}
+
+/** Fix status from the dashboard. Applying one resolves its issue, so a new run reopens it. */
+export async function setFixStatusAction(form: FormData) {
+  const ctx = await context();
+  const pid = ctx.project.projectId;
+  const id = String(form.get("id") ?? "");
+  const status = String(form.get("status") ?? "");
+  if (!["proposed", "applied", "dismissed"].includes(status)) return;
+  const note = form.get("note");
+  const ok = await setFixStatus(
+    db,
+    pid,
+    id,
+    status as FixStatus,
+    typeof note === "string" ? note : undefined,
+  );
+  const fix = ok ? await getFix(db, pid, id) : null;
+  if (fix && status === "applied") await setIssueStatus(db, pid, [fix.issueId], "resolved");
+  revalidatePath("/issues", "layout");
+  revalidatePath("/replays", "layout");
 }

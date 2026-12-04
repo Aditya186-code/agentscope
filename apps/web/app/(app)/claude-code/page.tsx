@@ -1,5 +1,6 @@
 import { CLAUDE_CODE_ROOT } from "@agentscope/db";
 import Link from "next/link";
+import { CopyBlock } from "@/components/copy-block";
 import { IconTerminal } from "@/components/icons";
 import { Badge, EmptyState, PageBody, PageHeader, Panel, Segmented, Stat } from "@/components/ui";
 import {
@@ -17,7 +18,6 @@ import { tracesHref, type UrlFilters } from "@/lib/filters";
 import { fmtAgo, fmtCost, fmtTokens } from "@/lib/format";
 import { store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
-import { CopyBlock } from "./copy-block";
 import { DailyBars } from "./daily-bars";
 
 export const dynamic = "force-dynamic";

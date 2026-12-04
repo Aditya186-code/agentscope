@@ -12,15 +12,9 @@ import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
 import { ListKeys } from "../traces/list-keys";
 import { IssueRowActions } from "./issue-actions";
-import { KIND_TONE, Trend } from "./parts";
+import { ISSUE_TABS, issueTabs, KIND_TONE, Trend } from "./parts";
 
 export const dynamic = "force-dynamic";
-
-const TABS: { status: IssueStatus; label: string }[] = [
-  { status: "open", label: "Open" },
-  { status: "resolved", label: "Resolved" },
-  { status: "ignored", label: "Ignored" },
-];
 
 const DAY = 86_400_000;
 
@@ -30,7 +24,9 @@ export default async function IssuesPage({
   searchParams: Promise<{ status?: string }>;
 }) {
   const { status: raw } = await searchParams;
-  const status: IssueStatus = TABS.some((t) => t.status === raw) ? (raw as IssueStatus) : "open";
+  const status: IssueStatus = ISSUE_TABS.some((t) => t.status === raw)
+    ? (raw as IssueStatus)
+    : "open";
   const { project } = await requireContext();
   const issues = await listIssues(db, project.projectId, { status });
   const trends = await issueDailyCountsMany(
@@ -46,15 +42,7 @@ export default async function IssuesPage({
         title="Issues"
         description="Failures grouped like crashes: one issue per kind of problem, with the runs behind it. Each run is checked about 30 s after it ends."
       >
-        <Segmented
-          label="Status"
-          items={TABS.map((t) => ({
-            href: t.status === "open" ? "/issues" : `/issues?status=${t.status}`,
-            label: t.label,
-            active: t.status === status,
-            count: t.status === status ? issues.length : undefined,
-          }))}
-        />
+        <Segmented label="Status" items={issueTabs(status, issues.length)} />
       </PageHeader>
 
       {issues.length === 0 ? (

@@ -585,3 +585,44 @@ export const feedback = pgTable(
     index("feedback_project_created_idx").on(t.projectId, t.createdAt),
   ],
 );
+
+/**
+ * A proven fix: a batch replay of an issue's runs that fixed some and broke none, shipped
+ * for someone (or Claude Code, via MCP) to apply in the repo. See fixes.ts.
+ */
+export const fixes = pgTable(
+  "fixes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    issueId: uuid("issue_id")
+      .notNull()
+      .references(() => issues.id, { onDelete: "cascade" }),
+    batchId: uuid("batch_id").references(() => replayBatches.id, { onDelete: "set null" }),
+    datasetId: uuid("dataset_id").references(() => datasets.id, { onDelete: "set null" }),
+    /** The change: new system prompt and/or model. */
+    edits: jsonb("edits").notNull().$type<{ system?: string; model?: string }>(),
+    /** What it replaced (from the replayed step), for the diff. */
+    before: jsonb("before").notNull().$type<{ system?: string; model?: string }>(),
+    /** Where the prompt lives, if known (prompt version attribute of the replayed step). */
+    promptVersion: text("prompt_version"),
+    fixed: integer("fixed").notNull(),
+    broke: integer("broke").notNull(),
+    total: integer("total").notNull(),
+    status: text("status")
+      .notNull()
+      .default("proposed")
+      .$type<"proposed" | "applied" | "dismissed">(),
+    /** PR link or note when applied. */
+    note: text("note"),
+    appliedAt: timestamp("applied_at", tz),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [
+    index("fixes_project_created_idx").on(t.projectId, t.createdAt),
+    index("fixes_issue_idx").on(t.issueId),
+    uniqueIndex("fixes_batch_idx").on(t.batchId),
+  ],
+);

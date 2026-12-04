@@ -6,7 +6,7 @@
 
 export const MCP_PROTOCOL_VERSION = "2025-06-18";
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 export type ReadFetch = (path: string) => Promise<unknown>;
 
 interface Tool {
@@ -184,6 +184,40 @@ export const TOOLS: Tool[] = [
     run: async (a, get) =>
       j(await get(`/api/v1/sessions${qs({ days: a.days, limit: a.limit ?? 20 })}`)),
   },
+  {
+    name: "list_fixes",
+    description:
+      "Fixes proven by replaying an issue's failed runs (new system prompt and/or model; fixed N, broke 0). State: proposed (not in the code yet), applied, verified (issue stopped), recurring (issue came back), dismissed.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        issue: { type: "string", description: "Only fixes for this issue id" },
+        state: {
+          type: "string",
+          enum: ["proposed", "applied", "verified", "recurring", "dismissed"],
+        },
+      },
+    },
+    run: async (a, get) => {
+      const r = (await get(`/api/v1/fixes${qs({ issue: str(a.issue), state: str(a.state) })}`)) as {
+        fixes: Json[];
+      };
+      if (r.fixes.length === 0) return "No fixes.";
+      return r.fixes
+        .map(
+          (f) =>
+            `- ${f.id} [${f.state}] ${f.issueTitle} · agent ${f.agent} · changes ${(f.changes as string[]).join(" + ")} · fixed ${f.fixed}/${f.total}, broke ${f.broke}`,
+        )
+        .join("\n");
+    },
+  },
+  {
+    name: "get_fix",
+    description:
+      "One fix, ready to apply: the issue, the system prompt diff (and the full old/new prompt), the model change, the prompt version, runs it fixed, and the regression dataset + eval command to verify it.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    run: async (a, get) => j(await get(`/api/v1/fixes/${enc(String(a.id))}`)),
+  },
 ];
 
 /** Handles one JSON-RPC message; returns the response (or null for notifications). */
@@ -200,7 +234,7 @@ export async function handleMessage(msg: Json, get: ReadFetch): Promise<Json | n
         capabilities: { tools: {} },
         serverInfo: { name: "agentscope", version: "0.1.0" },
         instructions:
-          "AgentScope: observability for AI agents. To debug an agent: list_issues → get_issue → get_trace on a latest trace → get_span on the failing step.",
+          "AgentScope: observability for AI agents. To debug an agent: list_issues → get_issue → get_trace on a latest trace → get_span on the failing step. To apply a fix proven in the dashboard: get_fix <id>.",
       });
     }
     case "ping":

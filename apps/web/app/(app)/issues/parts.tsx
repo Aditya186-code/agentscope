@@ -1,4 +1,4 @@
-import type { IssueKind } from "@agentscope/db";
+import type { IssueKind, IssueStatus } from "@agentscope/db";
 import type { Tone } from "@/components/ui";
 
 /** Hard failures read red; "it worked, but badly" reads amber. */
@@ -47,3 +47,25 @@ export function Trend({ days, tone }: { days: { day: string; n: number }[]; tone
     </svg>
   );
 }
+
+export const ISSUE_TABS: { status: IssueStatus; label: string }[] = [
+  { status: "open", label: "Open" },
+  { status: "resolved", label: "Resolved" },
+  { status: "ignored", label: "Ignored" },
+];
+
+/** Open · Resolved · Ignored · Fixes (fixes live inside Issues, not in the sidebar). */
+export const issueTabs = (active: IssueStatus | "fixes", count?: number) => [
+  ...ISSUE_TABS.map((t) => ({
+    href: t.status === "open" ? "/issues" : `/issues?status=${t.status}`,
+    label: t.label,
+    active: t.status === active,
+    count: t.status === active ? count : undefined,
+  })),
+  {
+    href: "/issues/fixes",
+    label: "Fixes",
+    active: active === "fixes",
+    count: active === "fixes" ? count : undefined,
+  },
+];

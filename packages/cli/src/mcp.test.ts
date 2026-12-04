@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { handleMessage, readFetch, renderTree } from "./mcp.ts";
+import { handleMessage, type Json, readFetch, renderTree } from "./mcp.ts";
 
 const span = (id: string, parentId: string | null, o: Record<string, unknown> = {}) => ({
   id,
@@ -39,6 +39,8 @@ describe("mcp", () => {
       "get_trace",
       "get_span",
       "list_sessions",
+      "list_fixes",
+      "get_fix",
     ]);
     expect(await handleMessage({ jsonrpc: "2.0", id: 3, method: "nope" }, get)).toMatchObject({
       error: { code: -32601 },
@@ -86,6 +88,40 @@ describe("mcp", () => {
       get,
     );
     expect(get).toHaveBeenLastCalledWith("/api/v1/traces?limit=20&status=error");
+  });
+
+  it("lists fixes compactly and fetches one", async () => {
+    const get = vi.fn(async (path: string) =>
+      path.startsWith("/api/v1/fixes/")
+        ? { id: "f1", systemPromptDiff: "- old\n+ new" }
+        : {
+            fixes: [
+              {
+                id: "f1",
+                state: "proposed",
+                issueTitle: "Order lookup fails",
+                agent: "support",
+                changes: ["system prompt", "model"],
+                fixed: 4,
+                broke: 0,
+                total: 5,
+              },
+            ],
+          },
+    );
+    const call = (name: string, args: Json) =>
+      handleMessage(
+        { jsonrpc: "2.0", id: 9, method: "tools/call", params: { name, arguments: args } },
+        get,
+      ) as Promise<{ result: { content: { text: string }[] } }>;
+    const list = await call("list_fixes", { state: "proposed" });
+    expect(get).toHaveBeenLastCalledWith("/api/v1/fixes?state=proposed");
+    expect(list.result.content[0]?.text).toBe(
+      "- f1 [proposed] Order lookup fails · agent support · changes system prompt + model · fixed 4/5, broke 0",
+    );
+    const one = await call("get_fix", { id: "f1" });
+    expect(get).toHaveBeenLastCalledWith("/api/v1/fixes/f1");
+    expect(JSON.parse(one.result.content[0]?.text ?? "")).toMatchObject({ id: "f1" });
   });
 
   it("reports tool errors as isError results", async () => {
