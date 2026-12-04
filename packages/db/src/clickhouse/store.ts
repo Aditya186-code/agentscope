@@ -4,6 +4,9 @@ import { mergeEvents } from "../merge.ts";
 import type { SpanInsert, SpanRow } from "../schema.ts";
 import {
   type BreakdownRow,
+  type ComponentDay,
+  type ComponentOptions,
+  type ComponentRow,
   type CostlyTrace,
   type DeleteFilter,
   decodeCursor,
@@ -43,6 +46,8 @@ const toCh = (d: Date | null | undefined) =>
   d ? d.toISOString().replace("T", " ").replace("Z", "") : null;
 /** Open-ended `until` (DateTime64 tops out at 2299). */
 const FAR_FUTURE = new Date("2299-01-01T00:00:00.000Z");
+/** Span start inside {since}..{until}. */
+const WINDOW = "start_time >= {since:DateTime64(3)} AND start_time < {until:DateTime64(3)}";
 const fromCh = (s: string | null) => (s ? new Date(`${s.replace(" ", "T")}Z`) : null);
 const json = (v: unknown) => (v === undefined || v === null ? null : JSON.stringify(v));
 const parse = (s: string | null): unknown => {
@@ -80,6 +85,7 @@ function toRow(r: SpanInsert, now: string) {
     user_id: r.userId ?? null,
     tags: r.tags ?? [],
     attributes: r.attributes && Object.keys(r.attributes).length ? json(r.attributes) : null,
+    component: r.component ?? null,
     created_at: now,
   };
 }
@@ -93,7 +99,8 @@ const SPAN_COLUMNS = `
   anyLast(completion_tokens) AS completion_tokens, anyLast(cache_read_tokens) AS cache_read_tokens,
   anyLast(cache_write_tokens) AS cache_write_tokens, anyLast(cost_usd) AS cost_usd,
   anyLast(session_id) AS session_id, anyLast(user_id) AS user_id,
-  groupUniqArrayArray(tags) AS tags, anyLast(attributes) AS attributes, min(created_at) AS created_at`;
+  groupUniqArrayArray(tags) AS tags, anyLast(attributes) AS attributes,
+  anyLast(component) AS component, min(created_at) AS created_at`;
 
 interface ChSpan {
   span_id: string;
@@ -116,6 +123,7 @@ interface ChSpan {
   user_id: string | null;
   tags: string[];
   attributes: string | null;
+  component: string | null;
   created_at: string;
   input?: string | null;
   output?: string | null;
@@ -144,6 +152,7 @@ function toSummary(projectId: string, r: ChSpan): SpanSummary {
     userId: r.user_id,
     tags: r.tags.length ? r.tags : null,
     attributes: parse(r.attributes) as Record<string, string> | null,
+    component: r.component ?? null,
     createdAt: fromCh(r.created_at) ?? new Date(0),
   };
 }
@@ -152,6 +161,43 @@ const byStart = (a: SpanSummary, b: SpanSummary) =>
   (a.startTime?.getTime() ?? Number.POSITIVE_INFINITY) -
     (b.startTime?.getTime() ?? Number.POSITIVE_INFINITY) ||
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * One row per component span matching `cond` (on its start row): span_id, tid, comp, err,
+ * em, st, dur. Claude Code records a tool's outcome and run time on a child
+ * `claude_code.tool.execution` span (the tool span also covers the permission prompt), so
+ * that child's failure, error and duration win when it exists. `execCond` bounds the
+ * children scanned (e.g. the same time window).
+ */
+const componentSpans = (cond: string, execCond: string) => `
+  SELECT c.span_id AS span_id, c.tid AS tid, c.comp AS comp, greatest(c.err, x.xerr) AS err,
+    if(c.err = 0 AND x.xerr = 1, x.xem, c.em) AS em, c.st AS st,
+    if(x.has = 1, x.xdur, c.dur) AS dur
+  FROM (
+    SELECT span_id, any(trace_id) AS tid, anyLast(component) AS comp,
+      max(toUInt8(ifNull(status = 'error', 0))) AS err,
+      ifNull(anyLast(error_message), 'error') AS em, min(start_time) AS st,
+      dateDiff('millisecond', min(start_time), max(end_time)) AS dur
+    FROM spans
+    WHERE project_id = {projectId:String} AND span_id IN (
+      SELECT span_id FROM spans WHERE project_id = {projectId:String}
+        AND component IS NOT NULL AND ${cond})
+    GROUP BY span_id
+  ) AS c
+  LEFT JOIN (
+    SELECT pid, toUInt8(1) AS has, max(e) AS xerr, anyIf(em, e = 1) AS xem, sum(d) AS xdur
+    FROM (
+      SELECT span_id, anyLast(parent_id) AS pid, max(toUInt8(ifNull(status = 'error', 0))) AS e,
+        ifNull(anyLast(error_message), 'error') AS em,
+        dateDiff('millisecond', min(start_time), max(end_time)) AS d
+      FROM spans
+      WHERE project_id = {projectId:String} AND span_id IN (
+        SELECT span_id FROM spans WHERE project_id = {projectId:String}
+          AND name = 'claude_code.tool.execution' AND ${execCond})
+      GROUP BY span_id
+    ) WHERE pid IS NOT NULL GROUP BY pid
+  ) AS x ON x.pid = c.span_id
+  WHERE c.comp IS NOT NULL`;
 
 /** Per-trace rollup from `traces` (one GROUP BY: parts may not be merged yet). */
 const TRACE_ROLLUP = `
@@ -496,6 +542,17 @@ export class ClickHouseSpanStore implements SpanStore {
         "promptVersion",
         f.promptVersion,
       );
+    if (f.component)
+      add(
+        where,
+        f.status === "error"
+          ? `trace_id IN (SELECT tid FROM (${componentSpans("component = {component:String}", "1")})
+              WHERE err = 1)`
+          : `trace_id IN (SELECT trace_id FROM spans WHERE project_id = {projectId:String}
+              AND component = {component:String})`,
+        "component",
+        f.component,
+      );
     if (f.tag) add(where, "has(tags, {tag:String})", "tag", f.tag);
     if (f.since) add(where, "start_time >= {since:DateTime64(3)}", "since", toCh(f.since));
     if (f.until) add(where, "start_time < {until:DateTime64(3)}", "until", toCh(f.until));
@@ -690,6 +747,122 @@ export class ClickHouseSpanStore implements SpanStore {
     const q = `${TRACE_ROLLUP} HAVING start_time >= {since:DateTime64(3)} AND start_time < {until:DateTime64(3)}
       AND root_span_id IS NOT NULL AND ${envCh(opts.env, "tags")}`;
     return { q, params };
+  }
+
+  /** Restricts span queries to runs in the window that match env / root name (if set). */
+  private runFilter(opts: ComponentOptions, col: string) {
+    if (!opts.env && !opts.rootName) return { cond: "", params: {} };
+    const { q, params } = this.runs(opts);
+    const named = opts.rootName ? " AND name = {rootName:String}" : "";
+    return {
+      cond: `AND ${col} IN (SELECT trace_id FROM (${q}${named}))`,
+      params: { ...params, rootName: opts.rootName ?? "" },
+    };
+  }
+
+  async getComponents(projectId: string, opts: ComponentOptions): Promise<ComponentRow[]> {
+    const limit = Math.min(Math.max(opts.limit ?? 200, 1), 200);
+    const runs = this.runFilter(opts, "tid");
+    const window = WINDOW;
+    const rows = await this.ch
+      .query({
+        query: `SELECT comp AS component, count() AS n, countIf(err = 1) AS errors,
+            uniqExact(tid) AS traces, sum(ifNull(k.kc, 0)) AS cost,
+            quantileIf(0.5)(dur, dur IS NOT NULL) AS p50, quantileIf(0.95)(dur, dur IS NOT NULL) AS p95,
+            max(st) AS last_seen, argMaxIf(em, st, err = 1) AS last_error,
+            argMaxIf(tid, st, err = 1) AS last_error_trace
+          FROM (${componentSpans(
+            `${opts.kind ? "startsWith(component, {kind:String}) AND " : ""}${window}`,
+            window,
+          )}) AS c
+          LEFT JOIN (
+            SELECT pid, sum(cost) AS kc FROM (
+              SELECT span_id, anyLast(parent_id) AS pid, ifNull(anyLast(cost_usd), 0) AS cost
+              FROM spans
+              WHERE project_id = {projectId:String} AND span_id IN (
+                SELECT span_id FROM spans WHERE project_id = {projectId:String}
+                  AND type = 'llm' AND ${window})
+              GROUP BY span_id
+            ) WHERE cost > 0 AND pid IS NOT NULL GROUP BY pid
+          ) AS k ON k.pid = c.span_id
+          WHERE 1 ${runs.cond}
+          GROUP BY comp ORDER BY errors DESC, n DESC, comp LIMIT {limit:UInt32}`,
+        query_params: {
+          projectId,
+          since: toCh(opts.since),
+          until: toCh(opts.until ?? FAR_FUTURE),
+          kind: `${opts.kind ?? ""}:`,
+          limit,
+          ...runs.params,
+        },
+        format: "JSONEachRow",
+      })
+      .then((r) =>
+        r.json<{
+          component: string;
+          n: string | number;
+          errors: string | number;
+          traces: string | number;
+          cost: number;
+          p50: number | null;
+          p95: number | null;
+          last_seen: string | null;
+          last_error: string;
+          last_error_trace: string;
+        }>(),
+      );
+    const ms = (v: number | null) =>
+      v == null || Number.isNaN(Number(v)) ? null : Math.round(Number(v));
+    return rows.map((r) => {
+      const errors = Number(r.errors);
+      return {
+        component: r.component,
+        calls: Number(r.n),
+        errors,
+        traces: Number(r.traces),
+        costUsd: Number(r.cost ?? 0),
+        p50Ms: ms(r.p50),
+        p95Ms: ms(r.p95),
+        lastSeen: fromCh(r.last_seen),
+        lastError: errors > 0 ? r.last_error || "error" : null,
+        lastErrorTraceId: errors > 0 ? r.last_error_trace || null : null,
+      };
+    });
+  }
+
+  async getComponentDays(
+    projectId: string,
+    components: string[],
+    opts: RangeOptions,
+  ): Promise<ComponentDay[]> {
+    const list = components.slice(0, 50);
+    if (list.length === 0) return [];
+    const runs = this.runFilter(opts, "tid");
+    const rows = await this.ch
+      .query({
+        query: `SELECT comp AS component, formatDateTime(toDate(st), '%Y-%m-%d') AS day,
+            count() AS n, countIf(err = 1) AS errors
+          FROM (${componentSpans(`component IN {components:Array(String)} AND ${WINDOW}`, WINDOW)})
+          WHERE st IS NOT NULL ${runs.cond}
+          GROUP BY comp, day ORDER BY comp, day`,
+        query_params: {
+          projectId,
+          components: list,
+          since: toCh(opts.since),
+          until: toCh(opts.until ?? FAR_FUTURE),
+          ...runs.params,
+        },
+        format: "JSONEachRow",
+      })
+      .then((r) =>
+        r.json<{ component: string; day: string; n: string | number; errors: string | number }>(),
+      );
+    return rows.map((r) => ({
+      component: r.component,
+      day: r.day,
+      calls: Number(r.n),
+      errors: Number(r.errors),
+    }));
   }
 
   async getBreakdown(

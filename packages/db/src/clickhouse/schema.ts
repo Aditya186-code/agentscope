@@ -85,4 +85,7 @@ export const CLICKHOUSE_MIGRATIONS: string[] = [
       + ifNull(cache_read_tokens, 0) + ifNull(cache_write_tokens, 0)) AS total_tokens,
     ifNull(cost_usd, 0) AS cost_usd
   FROM (SELECT *, parent_id IS NULL AND start_time IS NOT NULL AS is_root FROM spans)`,
+
+  // Skill / sub-agent / MCP server / tool (components.ts). Old rows stay NULL.
+  `ALTER TABLE spans ADD COLUMN IF NOT EXISTS component ${last("String")}`,
 ];

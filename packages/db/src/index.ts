@@ -3,6 +3,7 @@ export * from "./api-keys.ts";
 export * from "./clickhouse/client.ts";
 export * from "./clickhouse/store.ts";
 export * from "./client.ts";
+export * from "./components.ts";
 export * from "./evals.ts";
 export * from "./explanations.ts";
 export * from "./feedback.ts";

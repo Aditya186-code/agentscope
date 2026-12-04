@@ -1,4 +1,9 @@
-import type { AlertRule, OverviewPoint } from "@agentscope/db";
+import {
+  type AlertRule,
+  type ComponentRow,
+  type OverviewPoint,
+  worstComponent,
+} from "@agentscope/db";
 import { describe, expect, it } from "vitest";
 import { checkAlerts, checkScoreDrop } from "./alerts.ts";
 
@@ -56,6 +61,63 @@ function harness(rules: AlertRule[], t: OverviewPoint, ok = true) {
   };
   return { deps, posts, records, queries: () => queries };
 }
+
+const comp = (component: string, calls: number, errors: number): ComponentRow => ({
+  component,
+  calls,
+  errors,
+  traces: calls,
+  costUsd: 0,
+  p50Ms: null,
+  p95Ms: null,
+  lastSeen: null,
+  lastError: errors ? "MCP error -32001: Request timed out\nstack" : null,
+  lastErrorTraceId: null,
+});
+
+describe("tool_failures", () => {
+  it("picks the worst component with enough calls", () => {
+    const rows = [comp("tool:Bash", 100, 10), comp("mcp:sentry", 20, 8), comp("skill:pdf", 2, 2)];
+    expect(worstComponent(rows, 5)?.row.component).toBe("mcp:sentry");
+    expect(worstComponent(rows, 1)?.row.component).toBe("skill:pdf");
+    expect(worstComponent(rows, 500)).toBeNull();
+  });
+
+  it("fires naming the component and its last error, linking to the Tools page", async () => {
+    const h = harness(
+      [rule({ metric: "tool_failures", name: "Flaky tools", threshold: "0.2" })],
+      totals({}),
+    );
+    const deps = {
+      ...h.deps,
+      components: async () => [comp("tool:Bash", 100, 10), comp("mcp:sentry", 20, 8)],
+    };
+    expect(await checkAlerts(deps)).toEqual({ fired: 1, resolved: 0, digests: 0 });
+    const text = h.posts[0]?.body.text ?? "";
+    expect(text).toContain("tool / skill failure rate is 40.0% over the last 15 min, above 20.0%");
+    expect(text).toContain(
+      "mcp:sentry failed 8 of 20 calls. Last error: MCP error -32001: Request timed out",
+    );
+    expect(text).not.toContain("stack");
+    expect(text).toContain("https://app.example.com/tools");
+  });
+
+  it("resolves when nothing qualifies any more", async () => {
+    const h = harness(
+      [
+        rule({
+          metric: "tool_failures",
+          threshold: "0.2",
+          state: "firing",
+          lastFiredAt: new Date(0),
+        }),
+      ],
+      totals({}),
+    );
+    const deps = { ...h.deps, components: async () => [comp("tool:Bash", 100, 1)] };
+    expect(await checkAlerts(deps)).toEqual({ fired: 0, resolved: 1, digests: 0 });
+  });
+});
 
 describe("checkAlerts", () => {
   it("fires once when the error rate crosses the threshold, posting Slack text", async () => {

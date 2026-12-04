@@ -176,7 +176,7 @@ export const alertRules = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    /** error_rate (0–1) · cost_usd · p95_ms · traces · cost_spike (× normal cost/trace) · score_drop (points, 0–1) · new_issue (event) · daily_digest (every 24 h) */
+    /** error_rate (0–1) · cost_usd · p95_ms · traces · cost_spike (× normal cost/trace) · tool_failures (worst tool/skill/MCP failure rate, 0–1) · score_drop (points, 0–1) · new_issue (event) · daily_digest (every 24 h) */
     metric: text("metric")
       .notNull()
       .$type<
@@ -185,13 +185,14 @@ export const alertRules = pgTable(
         | "p95_ms"
         | "traces"
         | "cost_spike"
+        | "tool_failures"
         | "score_drop"
         | "new_issue"
         | "daily_digest"
       >(),
     threshold: numeric("threshold", { precision: 18, scale: 6 }).notNull(),
     windowMinutes: integer("window_minutes").notNull().default(15),
-    /** Minimum traces in the window before error_rate / p95 rules can fire. */
+    /** Minimum traces in the window before error_rate / p95 rules can fire (calls for tool_failures). */
     minTraces: integer("min_traces").notNull().default(5),
     cooldownMinutes: integer("cooldown_minutes").notNull().default(60),
     channel: text("channel").notNull().$type<"slack" | "webhook">(),
@@ -343,10 +344,16 @@ export const spans = pgTable(
     userId: text("user_id"),
     tags: text("tags").array(),
     attributes: jsonb("attributes").$type<Record<string, string>>(),
+    /** Skill / sub-agent / MCP server / tool this span is, as `kind:name` (see components.ts). */
+    component: text("component"),
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.projectId, t.id] }),
+    // Tools page: component spans in a time window.
+    index("spans_component_idx")
+      .on(t.projectId, t.startTime)
+      .where(sql`${t.component} is not null`),
     index("spans_trace_idx").on(t.projectId, t.traceId),
     // Trace list = root spans, newest first.
     index("spans_roots_recent_idx")

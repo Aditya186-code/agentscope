@@ -59,6 +59,15 @@ describe("trace + span", () => {
     expect(e).toHaveLength(4);
   });
 
+  it("records a skill with its name attribute", async () => {
+    const { scope, events } = setup();
+    await scope.trace("agent", () => scope.skill("pdf", async () => "ok"));
+    await scope.flush();
+    const skill = starts(events()).find((x) => x.name === "pdf");
+    expect(skill?.attributes).toMatchObject({ "skill.name": "pdf" });
+    expect(skill?.parentId).not.toBeNull();
+  });
+
   it("keeps concurrent traces separate", async () => {
     const { scope, events } = setup();
     await Promise.all(

@@ -474,14 +474,17 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
         input,
         model,
         provider: provider(a)?.slice(0, 64),
-        userId: str(
-          first(
-            a,
-            "user.id",
-            "enduser.id",
-            "ai.telemetry.metadata.userId",
-            "traceloop.association.properties.user_id",
-          ),
+        userId: (
+          (cc ? (str(first(a, "user.email")) ?? str(resource["user.email"])) : undefined) ??
+          str(
+            first(
+              a,
+              "user.id",
+              "enduser.id",
+              "ai.telemetry.metadata.userId",
+              "traceloop.association.properties.user_id",
+            ),
+          )
         )?.slice(0, 256),
         sessionId: str(
           first(
@@ -493,7 +496,7 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
             "traceloop.association.properties.session_id",
           ),
         )?.slice(0, 256),
-        tags: [],
+        tags: cc && parentId === null ? repoTags(a, resource) : [],
         attributes,
       },
     },
@@ -513,6 +516,25 @@ function toEvents(s: OtlpSpan, resource: Attrs): IngestEvent[] {
       },
     });
   return events;
+}
+
+/**
+ * Claude Code: `repo:<owner/name>` from the `vcs.*` attributes
+ * (OTEL_METRICS_INCLUDE_REPOSITORY=1) or a `repo` resource attribute.
+ */
+export function repoTags(a: Attrs, resource: Attrs): string[] {
+  const get = (k: string) => str(a[k]) ?? str(resource[k]);
+  let repo = get("repo");
+  if (!repo) {
+    const name = get("vcs.repository.name");
+    const owner = get("vcs.owner.name");
+    if (name) repo = owner ? `${owner}/${name}` : name;
+  }
+  if (!repo) {
+    const m = /[/:]([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(get("vcs.repository.url.full") ?? "");
+    repo = m?.[1];
+  }
+  return repo ? [`repo:${repo.slice(0, 200)}`] : [];
 }
 
 /** All spans in a request → validated events, plus how many spans were rejected. */

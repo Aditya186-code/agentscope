@@ -20,6 +20,7 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 - `db/src/alerts.ts` — alert rules/events CRUD, pure `alertMetricValue`, `decideAlert`, `alertMessage`, `digestDue`/`digestMessage` (daily digest), `deliverAlert` (Slack/webhook, never throws), `ALERT_METRICS` (incl. `cost_spike`).
 - `sdk-ts/src/mcp.ts` — `wrapMcpClient` (callTool → tool span). Python SDK: `sdk-python/` (stdlib only; `python3 -m unittest discover -s tests`).
 - `db/src/issue-detect.ts` — pure detectors `detectIssues(spans)` → `Detection` (kind, fingerprint, culprit span), `ISSUE_KINDS`, `normalizeMessage`, `rootOf`. `db/src/issues.ts` — `recordDetection` (idempotent per trace; new/regressed), `listIssues`, `getIssue`, `setIssueStatus`, `issuesForTrace`, `issueDailyCounts`.
+- `db/src/components.ts` — `componentOf(span)` → `skill:|agent:|mcp:|tool:<name>` (span column `component`, set in `mergeEvents`), `parseComponent`, `mcpServerOf`. Store: `getComponents` / `getComponentDays` + `TraceFilters.component` (Claude Code `claude_code.tool.execution` child decides failure/time). Backfill: `scripts/backfill-components.ts`. Web: `app/(app)/tools/` (page + `parts.tsx` CallTrend/FailBar), `lib/components.ts`; Home "Failing tools & skills"; alert metric `tool_failures` (`worstComponent`).
 - `db/src/merge.ts` — `mergeEvents` (start+end → one row, cost via pricing), `truncatePayload` (256 KB → preview + `_truncated`).
 - `db/src/api-keys.ts` — `generateApiKey`, `hashApiKey`, `createApiKey`, `ApiKeyResolver`/`createDbApiKeyResolver` (cached), `KEY_REVOKED_CHANNEL`, `listApiKeys`, `revokeApiKey`, `findProjectBySlug`.
 - `db/src/provider-keys.ts` — `encryptSecret`/`decryptSecret` (AES-256-GCM), `encryptionKey`, `validateBaseUrl`, `set/get/list/deleteProviderKey`.
@@ -47,7 +48,7 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 
 ## Other
 
-- OTLP Claude dialects (`claude_code.*`, `anthropic.*`) live in `apps/ingest/src/otlp/map.ts`; user docs `docs/guide/claude.md`.
+- OTLP Claude dialects (`claude_code.*`, `anthropic.*`) live in `apps/ingest/src/otlp/map.ts` (Claude Code: user = `user.email`, root tag `repo:<owner/name>` via `repoTags`); user docs `docs/guide/claude.md`. Demo data: `pnpm demo:claude-code` (`scripts/demo-claude-code.mts`, OTLP JSON).
 - End-user feedback: `POST /v1/feedback` (ingest, CORS, feedback/ingest keys) → `feedback` queue → worker `saveFeedback` (`packages/db/src/feedback.ts`); trace page `FeedbackChip`; review source `thumbs_down`; SDK `@agentscope/sdk/feedback`.
 - Retention / GDPR: `packages/db/src/retention.ts` (`purgeTraces`, `applyRetention`, derived-row cleanup), `SpanStore.deleteTraces` in both stores, worker hourly sweep, Settings → Privacy forms.
 - `docs/guide/tutorial.md` ↔ `e2e/tests/tutorial.spec.ts` (same steps; mock agent + `examples/support-agent/evals/refunds.jsonl`; change them together).

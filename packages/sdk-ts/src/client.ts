@@ -242,6 +242,14 @@ export class AgentScope {
   }
 
   /**
+   * Runs `fn` as a skill (shown on the Tools page as `skill:<name>`, with its calls,
+   * failures and timing). For a sub-agent, nest a `trace()` instead.
+   */
+  skill<T>(name: string, fn: (span: SpanHandle) => Promise<T> | T): Promise<T> {
+    return this.run(name, { attributes: { "skill.name": name } }, fn, false);
+  }
+
+  /**
    * Low-level start/end for code that isn't a single callback (e.g. LLM wrappers).
    * Captures the current context synchronously.
    */

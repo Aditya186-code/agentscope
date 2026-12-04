@@ -6,7 +6,7 @@ import { INGEST, sendTrace, signUp, waitForTrace } from "./helpers";
 const APP = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 
 async function createReadKey(page: import("@playwright/test").Page) {
-  await page.goto("/settings");
+  await page.goto("/settings", { waitUntil: "networkidle" }); // panels are lazy: let them hydrate before typing
   await page.fill("#key-name", "mcp");
   await page.selectOption("#key-scope", "read");
   await page.getByRole("button", { name: "Create key" }).click();
@@ -53,7 +53,7 @@ async function mcpSession(key: string, messages: object[]) {
 
 test("read-only key: read API + MCP server; scopes don't cross", async ({ page }) => {
   await signUp(page);
-  await page.goto("/settings");
+  await page.goto("/settings", { waitUntil: "networkidle" }); // panels are lazy: let them hydrate before typing
   await page.fill("#key-name", "ingest");
   await page.getByRole("button", { name: "Create key" }).click();
   const ingestKey = (await page.locator('code[title="API key"]').textContent())?.trim() ?? "";

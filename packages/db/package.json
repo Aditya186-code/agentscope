@@ -15,6 +15,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "db:create-key": "tsx --env-file-if-exists=../../.env src/scripts/create-key.ts",
     "db:backfill-clickhouse": "tsx --env-file-if-exists=../../.env src/scripts/backfill-clickhouse.ts",
+    "db:backfill-components": "tsx --env-file-if-exists=../../.env src/scripts/backfill-components.ts",
     "db:rotate-provider-keys": "tsx --env-file-if-exists=../../.env src/scripts/rotate-provider-keys.ts"
   },
   "dependencies": {

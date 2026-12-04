@@ -55,6 +55,11 @@ export interface TraceFilters {
   minDurationMs?: number;
   /** Only these traces (e.g. the runs behind an issue). Max 200. */
   traceIds?: string[];
+  /**
+   * A span in the trace is this component (`mcp:github`, see components.ts). With
+   * `status: "error"`, that span itself failed.
+   */
+  component?: string;
 }
 
 /** One conversation: every trace that shares a session id. */
@@ -156,6 +161,38 @@ export interface BreakdownRow {
   p95Ms: number | null;
 }
 
+/** One skill / sub-agent / MCP server / tool over a time window (Tools page). */
+export interface ComponentRow {
+  /** `kind:name`. */
+  component: string;
+  calls: number;
+  errors: number;
+  /** Runs that used it. */
+  traces: number;
+  /** Cost of the LLM calls made directly inside it (a sub-agent's own calls). */
+  costUsd: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  lastSeen: Date | null;
+  lastError: string | null;
+  lastErrorTraceId: string | null;
+}
+
+export interface ComponentOptions extends RangeOptions {
+  /** Only this kind (`skill`, `agent`, `mcp`, `tool`). */
+  kind?: string;
+  /** Only runs whose root span has this name (e.g. `claude_code.interaction`). */
+  rootName?: string;
+}
+
+/** Calls and failures of one component on one day (UTC). */
+export interface ComponentDay {
+  component: string;
+  day: string;
+  calls: number;
+  errors: number;
+}
+
 /** A run, for the "most expensive runs" list. */
 export interface CostlyTrace {
   traceId: string;
@@ -187,6 +224,22 @@ export interface WriteOptions {
 }
 
 /** SQL condition on a root span `r` for an environment (true when unset). */
+/**
+ * Lateral join `x` for a component span `c`: its Claude Code `claude_code.tool.execution`
+ * child, which carries the tool's real outcome and run time (the tool span also covers the
+ * permission prompt). Use with COMPONENT_ERR / COMPONENT_MS.
+ */
+const EXEC_CHILD = sql`left join lateral (
+  select bool_or(e.status = 'error') as failed,
+    (array_agg(e.error_message) filter (where e.status = 'error'))[1] as error_message,
+    sum(extract(epoch from (e.end_time - e.start_time)) * 1000) as ms, count(*) as n
+  from spans e
+  where e.project_id = c.project_id and e.trace_id = c.trace_id and e.parent_id = c.id
+    and e.name = 'claude_code.tool.execution'
+) x on true`;
+const COMPONENT_ERR = sql`(c.status = 'error' or coalesce(x.failed, false))`;
+const COMPONENT_MS = sql`(case when x.n > 0 then x.ms else extract(epoch from (c.end_time - c.start_time)) * 1000 end)`;
+
 function envSql(env: TraceEnv | undefined): SQL {
   if (env === "eval") return sql`${EVAL_TAG} = any(r.tags)`;
   if (env === "prod") return sql`not (${EVAL_TAG} = any(coalesce(r.tags, '{}')))`;
@@ -224,6 +277,14 @@ export interface SpanStore {
   ): Promise<BreakdownRow[]>;
   /** Most expensive runs first. */
   topTracesByCost(projectId: string, opts: RangeOptions): Promise<CostlyTrace[]>;
+  /** Components sorted by failures, then calls (max 200). */
+  getComponents(projectId: string, opts: ComponentOptions): Promise<ComponentRow[]>;
+  /** Daily calls/failures for these components (max 50), for sparklines. */
+  getComponentDays(
+    projectId: string,
+    components: string[],
+    opts: RangeOptions,
+  ): Promise<ComponentDay[]>;
   /**
    * Deletes up to `limit` whole traces that started before `before` or have a span with
    * `userId` (retention / GDPR), and returns their ids. Call again until it returns fewer.
@@ -365,6 +426,12 @@ export class PostgresSpanStore implements SpanStore {
     if (f.promptVersion)
       where.push(
         sql`exists (select 1 from spans m where m.project_id = r.project_id and m.trace_id = r.trace_id and m.attributes->>'prompt.version' = ${f.promptVersion})`,
+      );
+    if (f.component)
+      where.push(
+        f.status === "error"
+          ? sql`exists (select 1 from spans c ${EXEC_CHILD} where c.project_id = r.project_id and c.trace_id = r.trace_id and c.component = ${f.component} and ${COMPONENT_ERR})`
+          : sql`exists (select 1 from spans m where m.project_id = r.project_id and m.trace_id = r.trace_id and m.component = ${f.component})`,
       );
     if (f.status === "error") where.push(sql`(a.has_error or r.status = 'error')`);
     if (f.status === "ok")
@@ -691,6 +758,96 @@ export class PostgresSpanStore implements SpanStore {
       errors: r.errors,
       costUsd: Number(r.cost),
       p95Ms: r.p95 == null ? null : Math.round(Number(r.p95)),
+    }));
+  }
+
+  async getComponents(projectId: string, opts: ComponentOptions): Promise<ComponentRow[]> {
+    const limit = Math.min(Math.max(opts.limit ?? 200, 1), 200);
+    const until = opts.until
+      ? sql`c.start_time < ${opts.until.toISOString()}::timestamptz`
+      : sql`true`;
+    const rows = await this.db.execute<{
+      component: string;
+      n: number;
+      errors: number;
+      traces: number;
+      cost: string | null;
+      p50: number | null;
+      p95: number | null;
+      last_seen: string | null;
+      last_error: string | null;
+      last_error_trace: string | null;
+    }>(sql`
+      select c.component, count(*)::int as n,
+             count(*) filter (where ${COMPONENT_ERR})::int as errors,
+             count(distinct c.trace_id)::int as traces,
+             coalesce(sum(k.cost), 0) as cost,
+             percentile_cont(0.5) within group (order by ${COMPONENT_MS}) as p50,
+             percentile_cont(0.95) within group (order by ${COMPONENT_MS}) as p95,
+             max(c.start_time) as last_seen,
+             (array_agg(coalesce(case when c.status = 'error' then c.error_message end, x.error_message, c.error_message, 'error') order by c.start_time desc) filter (where ${COMPONENT_ERR}))[1] as last_error,
+             (array_agg(c.trace_id order by c.start_time desc) filter (where ${COMPONENT_ERR}))[1] as last_error_trace
+      from spans c
+      join spans r on r.project_id = c.project_id and r.trace_id = c.trace_id and r.parent_id is null
+      ${EXEC_CHILD}
+      left join lateral (
+        select sum(s.cost_usd) as cost from spans s
+        where s.project_id = c.project_id and s.trace_id = c.trace_id and s.parent_id = c.id
+      ) k on true
+      where c.project_id = ${projectId} and c.component is not null
+        and c.start_time >= ${opts.since.toISOString()}::timestamptz and ${until}
+        and ${opts.kind ? sql`c.component like ${`${opts.kind}:%`}` : sql`true`}
+        and ${opts.rootName ? sql`r.name = ${opts.rootName}` : sql`true`}
+        and ${envSql(opts.env)}
+      group by 1 order by errors desc, n desc, 1 limit ${limit}`);
+    return [...rows].map((r) => ({
+      component: r.component,
+      calls: r.n,
+      errors: r.errors,
+      traces: r.traces,
+      costUsd: Number(r.cost ?? 0),
+      p50Ms: r.p50 == null ? null : Math.round(Number(r.p50)),
+      p95Ms: r.p95 == null ? null : Math.round(Number(r.p95)),
+      lastSeen: r.last_seen ? new Date(r.last_seen) : null,
+      lastError: r.last_error,
+      lastErrorTraceId: r.last_error_trace,
+    }));
+  }
+
+  async getComponentDays(
+    projectId: string,
+    components: string[],
+    opts: RangeOptions,
+  ): Promise<ComponentDay[]> {
+    const list = components.slice(0, 50);
+    if (list.length === 0) return [];
+    const until = opts.until
+      ? sql`c.start_time < ${opts.until.toISOString()}::timestamptz`
+      : sql`true`;
+    const rows = await this.db.execute<{
+      component: string;
+      day: string;
+      n: number;
+      errors: number;
+    }>(sql`
+      select c.component, to_char(date_trunc('day', c.start_time at time zone 'UTC'), 'YYYY-MM-DD') as day,
+             count(*)::int as n, count(*) filter (where ${COMPONENT_ERR})::int as errors
+      from spans c
+      join spans r on r.project_id = c.project_id and r.trace_id = c.trace_id and r.parent_id is null
+      ${EXEC_CHILD}
+      where c.project_id = ${projectId}
+        and c.component in (${sql.join(
+          list.map((x) => sql`${x}`),
+          sql`, `,
+        )})
+        and c.start_time >= ${opts.since.toISOString()}::timestamptz and ${until}
+        and ${envSql(opts.env)}
+      group by 1, 2 order by 1, 2`);
+    return [...rows].map((r) => ({
+      component: r.component,
+      day: r.day,
+      calls: r.n,
+      errors: r.errors,
     }));
   }
 
