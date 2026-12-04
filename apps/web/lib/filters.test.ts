@@ -68,3 +68,16 @@ describe("tracesHref", () => {
     expect(activeFilterCount({ q: "x", status: "ok" })).toBe(2);
   });
 });
+
+describe("chart window (from/to)", () => {
+  it("sets since/until, wins over range, and drops invalid windows", () => {
+    const f = parseFilters({ from: "1000", to: "61000", range: "24h" });
+    expect(f.url).toEqual({ from: "1000", to: "61000" });
+    expect(f.db.since?.getTime()).toBe(1000);
+    expect(f.db.until?.getTime()).toBe(61000);
+    expect(parseFilters({ from: "5000", to: "1000" }).url).toEqual({});
+    expect(tracesHref({ status: "error", from: "1", to: "2" })).toBe(
+      "/traces?status=error&from=1&to=2",
+    );
+  });
+});

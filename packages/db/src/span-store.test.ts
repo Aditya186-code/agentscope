@@ -554,3 +554,113 @@ describe.each(stores)("%s environment (production vs eval runs)", (_kind, store)
     expect(await sessions("eval")).toEqual(["sess-eval-1"]);
   });
 });
+
+describe.each(stores)("%s home breakdowns", (_kind, store) => {
+  it("breaks runs down by agent and model, lists costly runs, respects until + env", async () => {
+    const [org] = await db
+      .insert(organizations)
+      .values({ name: "b", slug: `b-${crypto.randomUUID()}` })
+      .returning();
+    const [p] = await db
+      .insert(projects)
+      .values({ orgId: org?.id as string, name: "b", slug: "b" })
+      .returning();
+    const pid = p?.id as string;
+    const run = (
+      trace: string,
+      agent: string,
+      model: string,
+      cost: number,
+      fail: boolean,
+      at: string,
+      tags: string[] = [],
+    ) =>
+      store.writeEvents(pid, [
+        {
+          type: "span-start",
+          span: {
+            id: `${trace}-r`,
+            traceId: trace,
+            parentId: null,
+            name: agent,
+            type: "agent",
+            startTime: at,
+            tags,
+            attributes: {},
+          },
+        },
+        {
+          type: "span-start",
+          span: {
+            id: `${trace}-l`,
+            traceId: trace,
+            parentId: `${trace}-r`,
+            name: "llm",
+            type: "llm",
+            startTime: at,
+            model,
+            tags: [],
+            attributes: {},
+          },
+        },
+        {
+          type: "span-end",
+          span: {
+            id: `${trace}-l`,
+            traceId: trace,
+            endTime: at.replace(":00.000Z", ":01.000Z"),
+            status: fail ? "error" : "ok",
+            model,
+            usage: {
+              promptTokens: Math.round(cost * 1e6),
+              completionTokens: 0,
+              cacheReadTokens: 0,
+              cacheWriteTokens: 0,
+            },
+          },
+        },
+        {
+          type: "span-end",
+          span: {
+            id: `${trace}-r`,
+            traceId: trace,
+            endTime: at.replace(":00.000Z", ":02.000Z"),
+            status: "ok",
+          },
+        },
+      ]);
+    await run("b1", "support", "claude-opus-5-5", 1, true, "2026-12-02T10:00:00.000Z");
+    await run("b2", "support", "claude-opus-5-5", 1, false, "2026-12-02T10:01:00.000Z");
+    await run("b3", "billing", "claude-haiku-5-5", 1, false, "2026-12-02T10:02:00.000Z");
+    await run("b4", "support", "claude-opus-5-5", 1, true, "2026-12-02T12:00:00.000Z"); // after `until`
+    await run("b5", "evals", "claude-haiku-5-5", 1, true, "2026-12-02T10:03:00.000Z", ["eval"]);
+
+    const range = {
+      since: new Date("2026-12-02T09:00:00.000Z"),
+      until: new Date("2026-12-02T11:00:00.000Z"),
+      env: "prod" as const,
+    };
+    const agents = await store.getBreakdown(pid, { ...range, by: "agent" });
+    expect(agents.map((a) => [a.key, a.count, a.errors])).toEqual([
+      ["support", 2, 1],
+      ["billing", 1, 0],
+    ]);
+    expect(agents[0]?.p95Ms).toBeGreaterThan(1000);
+    const models = await store.getBreakdown(pid, { ...range, by: "model" });
+    expect(models.map((m) => [m.key, m.count, m.errors]).sort()).toEqual([
+      ["claude-haiku-5-5", 1, 0],
+      ["claude-opus-5-5", 2, 1],
+    ]);
+    expect(models[0]?.key).toBe("claude-opus-5-5"); // costliest first
+    const costly = await store.topTracesByCost(pid, { ...range, limit: 10 });
+    expect(costly.map((t) => t.traceId).sort()).toEqual(["b1", "b2", "b3"]);
+    expect(costly.find((t) => t.traceId === "b1")?.hasError).toBe(true);
+
+    const traces = await store.listTraces(pid, {
+      filters: { since: range.since, until: range.until },
+    });
+    expect(traces.traces.map((t) => t.traceId).sort()).toEqual(["b1", "b2", "b3", "b5"]);
+    const ov = await store.getOverview(pid, { ...range, bucketSeconds: 3600 });
+    expect(ov.totals.traces).toBe(3);
+  });
+});

@@ -27,6 +27,9 @@ export interface UrlFilters {
   cost?: string;
   /** seconds, e.g. "2" */
   dur?: string;
+  /** Exact window in epoch ms (from a chart click or zoom); wins over `range`. */
+  from?: string;
+  to?: string;
 }
 
 export const FILTER_KEYS = [
@@ -41,6 +44,8 @@ export const FILTER_KEYS = [
   "range",
   "cost",
   "dur",
+  "from",
+  "to",
 ] as const;
 
 type Params = Record<string, string | string[] | undefined>;
@@ -81,6 +86,15 @@ export function parseFilters(
   if (range && range in RANGES) {
     url.range = range as RangeKey;
     db.since = new Date(now - RANGES[range as RangeKey]);
+  }
+  const from = num(str(params.from));
+  const to = num(str(params.to));
+  if (from !== undefined && to !== undefined && to > from) {
+    url.from = String(Math.floor(from));
+    url.to = String(Math.floor(to));
+    db.since = new Date(from);
+    db.until = new Date(to);
+    delete url.range;
   }
   const cost = num(str(params.cost));
   if (cost !== undefined) {

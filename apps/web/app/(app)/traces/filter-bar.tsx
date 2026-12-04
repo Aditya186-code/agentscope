@@ -97,7 +97,7 @@ export function FilterBar({ filters, facets }: { filters: UrlFilters; facets: Tr
         id="f-range"
         label="Time"
         value={filters.range}
-        onChange={(v) => apply({ range: v as UrlFilters["range"] })}
+        onChange={(v) => apply({ range: v as UrlFilters["range"], from: undefined, to: undefined })}
       >
         <option value="">Any time</option>
         {Object.entries(RANGE_LABELS).map(([k, l]) => (

@@ -47,6 +47,8 @@ export interface TraceFilters {
   /** Any LLM call in the trace used this prompt version (`prompt.version` attribute). */
   promptVersion?: string;
   since?: Date;
+  /** Started before this (exclusive). */
+  until?: Date;
   minCostUsd?: number;
   minDurationMs?: number;
 }
@@ -129,6 +131,37 @@ export interface OverviewOptions {
   until?: Date;
 }
 
+/** A time window on root runs, optionally one environment. */
+export interface RangeOptions {
+  since: Date;
+  /** Exclusive end (default: no bound). */
+  until?: Date;
+  env?: TraceEnv;
+  limit?: number;
+}
+
+/**
+ * One row of a breakdown. `by: "agent"` = root runs per agent name (count = runs,
+ * errors = failed runs, p95 = run duration). `by: "model"` = LLM calls per model.
+ */
+export interface BreakdownRow {
+  key: string;
+  count: number;
+  errors: number;
+  costUsd: number;
+  p95Ms: number | null;
+}
+
+/** A run, for the "most expensive runs" list. */
+export interface CostlyTrace {
+  traceId: string;
+  name: string | null;
+  costUsd: number;
+  durationMs: number | null;
+  hasError: boolean;
+  startTime: Date | null;
+}
+
 export interface OverviewPoint {
   traces: number;
   errors: number;
@@ -180,6 +213,13 @@ export interface SpanStore {
   /** Several spans with payloads in one query (e.g. every root of a session). Unknown refs are skipped. */
   getSpans(projectId: string, refs: { traceId: string; spanId: string }[]): Promise<SpanRow[]>;
   getOverview(projectId: string, opts: OverviewOptions): Promise<Overview>;
+  /** Agents sorted by failed runs, or models sorted by cost. */
+  getBreakdown(
+    projectId: string,
+    opts: RangeOptions & { by: "agent" | "model" },
+  ): Promise<BreakdownRow[]>;
+  /** Most expensive runs first. */
+  topTracesByCost(projectId: string, opts: RangeOptions): Promise<CostlyTrace[]>;
   /**
    * Deletes up to `limit` whole traces that started before `before` or have a span with
    * `userId` (retention / GDPR), and returns their ids. Call again until it returns fewer.
@@ -302,6 +342,7 @@ export class PostgresSpanStore implements SpanStore {
     if (f.tag) where.push(sql`${f.tag} = any(r.tags)`);
     if (f.env) where.push(envSql(f.env));
     if (f.since) where.push(sql`r.start_time >= ${f.since.toISOString()}::timestamptz`);
+    if (f.until) where.push(sql`r.start_time < ${f.until.toISOString()}::timestamptz`);
     if (f.minDurationMs != null)
       where.push(sql`r.end_time - r.start_time >= ${f.minDurationMs} * interval '1 millisecond'`);
     if (f.model)
@@ -555,7 +596,8 @@ export class PostgresSpanStore implements SpanStore {
         from spans s where s.project_id = r.project_id and s.trace_id = r.trace_id
       ) a
       where r.project_id = ${projectId} and r.parent_id is null
-        and r.start_time >= ${since}::timestamptz and ${envSql(opts.env)}`;
+        and r.start_time >= ${since}::timestamptz and ${envSql(opts.env)}
+        and ${opts.until ? sql`r.start_time < ${opts.until.toISOString()}::timestamptz` : sql`true`}`;
     const agg = sql`count(*)::int as traces, count(*) filter (where is_error)::int as errors,
       percentile_cont(0.5) within group (order by dur_ms) as p50,
       percentile_cont(0.95) within group (order by dur_ms) as p95,
@@ -590,6 +632,82 @@ export class PostgresSpanStore implements SpanStore {
       ),
       totals: point([...totals][0]),
     };
+  }
+
+  async getBreakdown(
+    projectId: string,
+    opts: RangeOptions & { by: "agent" | "model" },
+  ): Promise<BreakdownRow[]> {
+    const limit = Math.min(Math.max(opts.limit ?? 5, 1), 50);
+    const window = (col: SQL) =>
+      sql`${col} >= ${opts.since.toISOString()}::timestamptz and ${
+        opts.until ? sql`${col} < ${opts.until.toISOString()}::timestamptz` : sql`true`
+      }`;
+    type Row = { key: string; n: number; errors: number; cost: string; p95: number | null };
+    const rows =
+      opts.by === "agent"
+        ? await this.db.execute<Row>(sql`
+            select coalesce(r.name, '(unnamed)') as key, count(*)::int as n,
+                   count(*) filter (where a.has_error or r.status = 'error')::int as errors,
+                   coalesce(sum(a.cost_usd), 0) as cost,
+                   percentile_cont(0.95) within group (order by extract(epoch from (r.end_time - r.start_time)) * 1000) as p95
+            from spans r
+            cross join lateral (
+              select bool_or(s.status = 'error') as has_error, sum(s.cost_usd) as cost_usd
+              from spans s where s.project_id = r.project_id and s.trace_id = r.trace_id
+            ) a
+            where r.project_id = ${projectId} and r.parent_id is null
+              and ${window(sql`r.start_time`)} and ${envSql(opts.env)}
+            group by 1 order by errors desc, n desc limit ${limit}`)
+        : await this.db.execute<Row>(sql`
+            select s.model as key, count(*)::int as n,
+                   count(*) filter (where s.status = 'error')::int as errors,
+                   coalesce(sum(s.cost_usd), 0) as cost,
+                   percentile_cont(0.95) within group (order by extract(epoch from (s.end_time - s.start_time)) * 1000) as p95
+            from spans s
+            join spans r on r.project_id = s.project_id and r.trace_id = s.trace_id and r.parent_id is null
+            where s.project_id = ${projectId} and s.model is not null
+              and ${window(sql`s.start_time`)} and ${envSql(opts.env)}
+            group by 1 order by cost desc limit ${limit}`);
+    return [...rows].map((r) => ({
+      key: r.key,
+      count: r.n,
+      errors: r.errors,
+      costUsd: Number(r.cost),
+      p95Ms: r.p95 == null ? null : Math.round(Number(r.p95)),
+    }));
+  }
+
+  async topTracesByCost(projectId: string, opts: RangeOptions): Promise<CostlyTrace[]> {
+    const limit = Math.min(Math.max(opts.limit ?? 5, 1), 50);
+    const rows = await this.db.execute<{
+      trace_id: string;
+      name: string | null;
+      cost: string;
+      dur_ms: number | null;
+      has_error: boolean;
+      start_time: string | null;
+    }>(sql`
+      select r.trace_id, r.name, a.cost_usd as cost, a.has_error or r.status = 'error' as has_error,
+             extract(epoch from (r.end_time - r.start_time)) * 1000 as dur_ms, r.start_time
+      from spans r
+      cross join lateral (
+        select coalesce(sum(s.cost_usd), 0) as cost_usd, coalesce(bool_or(s.status = 'error'), false) as has_error
+        from spans s where s.project_id = r.project_id and s.trace_id = r.trace_id
+      ) a
+      where r.project_id = ${projectId} and r.parent_id is null
+        and r.start_time >= ${opts.since.toISOString()}::timestamptz
+        and ${opts.until ? sql`r.start_time < ${opts.until.toISOString()}::timestamptz` : sql`true`}
+        and ${envSql(opts.env)} and a.cost_usd > 0
+      order by a.cost_usd desc limit ${limit}`);
+    return [...rows].map((r) => ({
+      traceId: r.trace_id,
+      name: r.name,
+      costUsd: Number(r.cost),
+      durationMs: r.dur_ms == null ? null : Math.round(Number(r.dur_ms)),
+      hasError: Boolean(r.has_error),
+      startTime: r.start_time ? new Date(r.start_time) : null,
+    }));
   }
 
   getTraceSpans(projectId: string, traceId: string): Promise<SpanSummary[]> {
