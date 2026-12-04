@@ -53,7 +53,7 @@ test("projects are isolated and the ⌘K palette switches between them", async (
   await sendTrace(key, { name: "e2e-in-default" });
   await waitForTrace(page, "e2e-in-default");
 
-  await page.locator("header button[aria-haspopup]").first().click();
+  await page.getByRole("button", { name: /Switch project/ }).click();
   await page.getByRole("button", { name: "+ New project" }).click();
   await page.fill("#new-project", "Second");
   await page.getByRole("button", { name: "Create project" }).click();
