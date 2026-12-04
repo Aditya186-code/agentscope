@@ -30,9 +30,10 @@ docker info >/dev/null 2>&1 || die "Docker isn't running."
 umask 077
 mkdir -p "$CF_DIR" "$STATE/tunnel"
 
-# cloudflared in Docker, as the host user, with ~/.cloudflared mounted.
+# cloudflared in Docker, as the host user, with ~/.cloudflared mounted. Host networking:
+# the default bridge falls back to public DNS servers that some networks block.
 cf() {
-  docker run --rm -i --user "$(id -u):$(id -g)" -e HOME=/cf \
+  docker run --rm -i --network host --user "$(id -u):$(id -g)" -e HOME=/cf \
     -v "$CF_DIR:/cf/.cloudflared" "$CF_IMAGE" "$@"
 }
 
@@ -64,7 +65,7 @@ if [[ ! -f "$STATE/tunnel/.dns-$HOST" ]]; then
 fi
 
 # 4. Tunnel routes: SDK traffic (/v1/*, /health) → ingest, everything else → dashboard.
-cp "$CF_DIR/$TUNNEL_ID.json" "$STATE/tunnel/credentials.json"
+install -m 600 "$CF_DIR/$TUNNEL_ID.json" "$STATE/tunnel/credentials.json"
 cat > "$STATE/tunnel/tunnel.yml" <<EOF
 tunnel: $TUNNEL_ID
 credentials-file: /etc/agentscope/credentials.json
