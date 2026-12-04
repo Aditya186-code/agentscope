@@ -79,11 +79,13 @@ test("an online scoring rule judges finished runs; failed runs score 0 without a
   try {
     await signUp(page);
     const key = await createKey(page);
+    await page.goto("/settings?tab=provider");
     await page.fill("#provider-key", "sk-ant-e2e-fake-key");
     await page.fill("#provider-base-url", `http://localhost:${port}`);
     await page.getByRole("button", { name: "Save key" }).click();
     await expect(page.getByText(/•+\s*-key/)).toBeVisible();
 
+    await page.goto("/settings?tab=scoring");
     await page.fill("#sr-name", "Helpful");
     await page.fill("#sr-sample", "100");
     await page.fill("#sr-rubric", "Answers the customer's question.");
@@ -105,7 +107,7 @@ test("an online scoring rule judges finished runs; failed runs score 0 without a
     await expect(page.getByText("Helpful 0%")).toBeVisible();
     expect(models).toHaveLength(1);
 
-    await page.goto("/settings");
+    await page.goto("/settings?tab=scoring");
     await expect(page.getByText(/2 scored · avg\s*38%/)).toBeVisible();
     await expect(page.getByText("1 below 50%", { exact: false })).toBeVisible();
   } finally {

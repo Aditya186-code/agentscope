@@ -110,6 +110,20 @@ export function Palette({
         keywords: "api keys project model provider alerts privacy",
         run: go("/settings"),
       },
+      ...(
+        [
+          ["provider", "Settings: Model provider", "anthropic key claude replay"],
+          ["scoring", "Settings: Online scoring", "judge rubric llm"],
+          ["alerts", "Settings: Alerts", "slack webhook digest notify"],
+          ["privacy", "Settings: Privacy", "pii retention gdpr delete user"],
+        ] as const
+      ).map<Command>(([tab, title, keywords]) => ({
+        id: `settings-${tab}`,
+        group: "Go to",
+        title,
+        keywords,
+        run: go(`/settings?tab=${tab}`),
+      })),
       {
         id: "new-key",
         group: "Go to",

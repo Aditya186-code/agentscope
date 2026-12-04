@@ -92,7 +92,7 @@ export function WhyPanel({
         <p className="text-error text-[13px]">
           {view.error}{" "}
           {view.error.includes("Model provider") && (
-            <Link href="/settings" className="text-accent hover:underline">
+            <Link href="/settings?tab=provider" className="text-accent hover:underline">
               Open Settings
             </Link>
           )}

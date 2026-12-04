@@ -158,7 +158,7 @@ function Empty({ status }: { status: IssueStatus }) {
         </ul>
         <p className="mt-4 text-xs text-muted">
           Get a Slack message for each new issue under{" "}
-          <Link href="/settings#alerts" className="text-accent hover:underline">
+          <Link href="/settings?tab=alerts" className="text-accent hover:underline">
             Settings → Alerts
           </Link>
           .

@@ -455,9 +455,10 @@ export async function setRetentionAction(form: FormData): Promise<void> {
 export async function deleteUserDataAction(form: FormData): Promise<void> {
   const ctx = await context();
   const userId = String(form.get("userId") ?? "").trim();
-  if (!userId || userId.length > 256 || form.get("confirm") !== "on") redirect("/settings#privacy");
+  if (!userId || userId.length > 256 || form.get("confirm") !== "on")
+    redirect("/settings?tab=privacy");
   const n = await purgeTraces(db, store, ctx.project.projectId, { userId });
-  redirect(`/settings?erased=${n}#privacy`);
+  redirect(`/settings?tab=privacy&erased=${n}`);
 }
 
 // ── Alerts (week 7) ─────────────────────────────────────────────────────────
