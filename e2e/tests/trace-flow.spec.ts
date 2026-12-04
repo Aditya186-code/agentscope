@@ -28,9 +28,23 @@ test("create key → ingest → find the trace → inspect the failing step → 
   // Open it and inspect the failed tool call.
   await row(page, "e2e-broken").click();
   await page.waitForURL(/\/traces\/e2e-/);
-  await page.getByText("lookup_order").first().click();
-  await expect(page.getByText("Order 9999 not found")).toBeVisible();
+  // Agent runs open in Transcript: the failed call reads as one red line.
+  await expect(page.getByRole("tab", { name: "Transcript" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByText("✕ Order 9999 not found")).toBeVisible();
+  // t switches to Tree; e jumps to the failed step and the inspector shows its error.
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("t");
+  await expect(page.getByRole("tab", { name: "Tree" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("e");
+  await expect(page.getByText("Order 9999 not found", { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/span=/);
+  // The view is remembered.
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Tree" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("t");
 
   // Revoke: the same key is rejected by ingest afterwards.
   await page.goto("/settings");

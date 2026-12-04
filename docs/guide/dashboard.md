@@ -151,16 +151,21 @@ The list shows open / resolved / ignored issues with run counts and first/last s
 
 ### Trace detail (`/traces/[traceId]`)
 
-**Header:** trace name, error count (or "ok"), total duration, span count, total tokens, total cost, user, and the trace id.
+**Header:** the run's name and status (**N failed steps**, **Running** or **OK**), then labelled facts: duration, steps, tokens, cost, user, session (links to the conversation) and the trace ID with a copy button. **Why did this fail?** is the main button when something failed (**Explain this run** otherwise). Below: detected issues, online scores, user feedback and, on replays, **Compare with original →**.
 
-**Span tree + waterfall (left):** spans in a collapsible tree, each with a coloured bar on one shared time axis, so you can see what ran in parallel and what was slow. LLM spans are labelled with their model and show their cost. Failed spans are red. Spans whose parent is missing are shown as roots.
+**Two views (left), remembered per browser.** Press `t` to switch.
 
-**Inspector (right):** details for the selected span:
+- **Transcript** (default for agent runs up to 300 steps): the run as a story. The input, what the model said at each step (with "thought first" when it reasoned, "→ tool" for the calls it made, and a warning when it hit max tokens), each tool call on one line with its arguments and result (failures in red), sub-agents as collapsible cards, and the final output.
+- **Tree**: spans in a collapsible tree, each with a coloured bar on one shared time axis, so you can see what ran in parallel and what was slow. LLM spans show their model and cost; parents show **∑**, the total cost of everything under them. Failed spans are red. Spans whose parent is missing are shown as roots. Virtualized, so 10k-span runs stay fast.
 
-- duration, model, tokens (with cache read/write counts), cost
-- the error message, with SDK stack frames in a collapsible "N stack frames" block
-- **Input** and **Output**. For LLM spans these are shown as a conversation (system, user, assistant, tool calls `→`, tool results `←`, thinking blocks); tick **Raw JSON** to see the stored JSON
-- **Attributes**, when the span has any
+**Find** (`/` or `⌘F`): highlights steps whose name, model or type match; `Enter` / `⇧Enter` jump to the next / previous match, `Esc` closes. `e` / `⇧E` jump to the next / previous failed step.
+
+**Inspector (right):** details for the selected step: duration, model, tokens (with cache read/write), cost and the error (SDK stack frames fold into "N stack frames"). Tabs:
+
+- LLM steps: **Messages** (the prompt and response as a conversation: system, user, assistant, tool calls `→`, tool results `←`, thinking), **Input** and **Output** as JSON, **Metadata**.
+- Other steps: **Input & output** as JSON, **Metadata** (ids, status, user, session, tags, attributes).
+
+Each section has a copy button. Payloads over 60 KB show trimmed with **Show all**.
 
 Payloads are not part of the page load. The inspector fetches them from `/api/traces/:traceId/spans/:spanId` when you select a span and caches them in the browser for the session. Large payloads appear as `{ "_truncated": true, ... }` with a preview (see [ingest-api.md](ingest-api.md#limits)).
 

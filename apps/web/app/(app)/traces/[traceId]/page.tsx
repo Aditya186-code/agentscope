@@ -5,9 +5,11 @@ import {
   onlineScoresForTrace,
   reviewForTrace,
 } from "@agentscope/db";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { db, store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
+import { VIEW_COOKIE } from "./shared";
 import { TraceView, type ViewSpan } from "./trace-view";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +22,8 @@ export default async function TracePage({
   searchParams: Promise<{ span?: string; why?: string }>;
 }) {
   const [{ traceId }, { span, why }] = await Promise.all([params, searchParams]);
-  const { project } = await requireContext();
+  const [{ project }, jar] = await Promise.all([requireContext(), cookies()]);
+  const savedView = jar.get(VIEW_COOKIE)?.value;
   const [rows, issues, scores, review, feedback] = await Promise.all([
     store.getTraceSpans(project.projectId, traceId),
     issuesForTrace(db, project.projectId, traceId),
@@ -59,6 +62,7 @@ export default async function TracePage({
       initialSpanId={span ?? null}
       replayOf={replayOf}
       initialWhy={why === "1"}
+      initialView={savedView === "tree" || savedView === "transcript" ? savedView : undefined}
       review={review ? { status: review.status, verdict: review.verdict, note: review.note } : null}
       scores={scores.map(({ rule, score, reason, judgedBy }) => ({
         rule,
