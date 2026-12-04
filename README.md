@@ -90,24 +90,25 @@ Full reference: [docs/guide/sdk.md](docs/guide/sdk.md).
 
 ## Commands
 
-| Command                                   | Does                                                                    |
-| ----------------------------------------- | ----------------------------------------------------------------------- |
-| `pnpm run bootstrap`                      | infra up + migrate + seed (first run or after a reset)                  |
-| `pnpm infra:up` / `infra:down`            | start / stop Postgres (:5433) and Redis (:6380); data persists          |
-| `pnpm infra:reset`                        | wipe local data and restart containers (then `pnpm run bootstrap`)      |
-| `pnpm infra:logs`                         | follow container logs                                                   |
-| `pnpm dev`                                | run every app in watch mode (ingest, worker, dashboard)                 |
-| `pnpm example`                            | run the traced example agent                                            |
-| `pnpm db:generate` / `db:migrate`         | create a migration after editing `packages/db/src/schema.ts` / apply it |
-| `pnpm db:seed`                            | create the `Dev` org and `default` project                              |
-| `pnpm db:studio`                          | browse the database in Drizzle Studio                                   |
-| `pnpm db:create-key [projectSlug] [name]` | create an ingest API key from the terminal (printed once)               |
-| `pnpm check`                              | lint + typecheck + unit tests (needs infra up)                          |
-| `pnpm lint` / `typecheck` / `test`        | the three parts of `check` on their own                                 |
-| `pnpm format`                             | auto-fix formatting and import order (Biome)                            |
-| `pnpm e2e`                                | Playwright browser tests (starts `pnpm dev` if it isn't running)        |
-| `pnpm bench:ingest`                       | ingest load test against a running `pnpm dev`                           |
-| `pnpm build`                              | production build of all packages                                        |
+| Command                                   | Does                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------ |
+| `pnpm run bootstrap`                      | infra up + migrate + seed (first run or after a reset)                         |
+| `pnpm infra:up` / `infra:down`            | start / stop Postgres (:5433) and Redis (:6380); data persists                 |
+| `pnpm infra:reset`                        | wipe local data and restart containers (then `pnpm run bootstrap`)             |
+| `pnpm infra:logs`                         | follow container logs                                                          |
+| `pnpm dev`                                | run every app in watch mode (ingest, worker, dashboard)                        |
+| `pnpm example`                            | run the traced example agent                                                   |
+| `pnpm example:shop`                       | the Trailhead Gear demo app on :3200 (Claude + OpenAI, see examples/gear-shop) |
+| `pnpm db:generate` / `db:migrate`         | create a migration after editing `packages/db/src/schema.ts` / apply it        |
+| `pnpm db:seed`                            | create the `Dev` org and `default` project                                     |
+| `pnpm db:studio`                          | browse the database in Drizzle Studio                                          |
+| `pnpm db:create-key [projectSlug] [name]` | create an ingest API key from the terminal (printed once)                      |
+| `pnpm check`                              | lint + typecheck + unit tests (needs infra up)                                 |
+| `pnpm lint` / `typecheck` / `test`        | the three parts of `check` on their own                                        |
+| `pnpm format`                             | auto-fix formatting and import order (Biome)                                   |
+| `pnpm e2e`                                | Playwright browser tests (starts `pnpm dev` if it isn't running)               |
+| `pnpm bench:ingest`                       | ingest load test against a running `pnpm dev`                                  |
+| `pnpm build`                              | production build of all packages                                               |
 
 ## Documentation
 

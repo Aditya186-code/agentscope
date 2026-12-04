@@ -1,0 +1,16 @@
+{
+  "name": "@agentscope/example-gear-shop",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx --env-file-if-exists=../../.env src/server.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentscope/schema": "workspace:*",
+    "@agentscope/sdk": "workspace:*",
+    "@anthropic-ai/sdk": "^1.16.0",
+    "openai": "^7.69.0"
+  }
+}

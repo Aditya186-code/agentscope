@@ -25,6 +25,8 @@
     "db:create-key": "pnpm --filter @agentscope/db db:create-key",
     "example": "pnpm --filter @agentscope/example-support-agent start",
     "agentscope": "node --env-file-if-exists=.env packages/cli/bin/agentscope.mjs",
+    "example:shop": "pnpm --filter @agentscope/example-gear-shop start",
+    "example:shop:eval": "node --env-file-if-exists=.env packages/cli/bin/agentscope.mjs eval run --dataset shop --entry examples/gear-shop/evals/shop.eval.ts",
     "example:eval": "node --env-file-if-exists=.env packages/cli/bin/agentscope.mjs eval run --entry examples/support-agent/evals/agent.eval.ts",
     "e2e": "pnpm --filter @agentscope/e2e e2e",
     "bench:ingest": "pnpm --filter @agentscope/bench ingest",

@@ -163,3 +163,7 @@ Add `ANTHROPIC_API_KEY=sk-ant-...` to `.env` (for the example) and under **Setti
 - Add AgentScope to your own agent: [Quickstart](quickstart.md), [SDK](sdk.md), [Python](../../sdk-python/README.md).
 - Already on OpenTelemetry? [Ingest API](ingest-api.md) accepts OTLP from OpenInference, the Vercel AI SDK and OpenLLMetry.
 - More on evals: [Evals](evals.md) and [CLI & CI](ci.md).
+
+## Next: a real app
+
+[`examples/gear-shop`](../../examples/gear-shop/README.md) is a chat app with a Claude store assistant and an OpenAI gear expert, built like a production app. Add your API keys and work through its "Try every AgentScope feature" table.
