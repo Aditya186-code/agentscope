@@ -1,0 +1,5 @@
+{"input": {"message": "Do you have a light tent for backpacking?"}, "expected": {"answer": "The Ridgeline 2P Tent ($289, 1.9 kg) is in stock.", "tools": ["search_products"]}}
+{"input": {"message": "Where is order 1004?"}, "expected": {"answer": "Order 1004 has shipped.", "tools": ["get_order"]}}
+{"input": {"message": "I want to return order 1002, it's too warm."}, "expected": {"answer": "A return was started for order 1002 (return R-1002) with a shipping label.", "tools": ["start_return"]}}
+{"input": {"message": "Please return order 1003"}, "expected": {"answer": "Order 1003 can't be returned: it is 64 days old and returns close after 30 days.", "tools": ["start_return"]}}
+{"input": {"message": "Which sleeping bag should I take for a winter trip?"}, "expected": {"answer": "The Alpine -10°C Down Bag ($479) for winter.", "tools": ["ask_gear_expert"]}}

@@ -41,6 +41,7 @@ Pages ship 133–141 KB gz today (React + Next runtime is ~125 KB of that), so t
 - `pnpm db:create-key [projectSlug] [name]` — create an ingest API key (printed once)
 - `pnpm dev` — ingest API on :4000 + worker + dashboard on http://localhost:3000
 - `pnpm example` — run the traced Claude support agent (mock Claude unless `ANTHROPIC_API_KEY` is set)
+- `pnpm example:shop` — Trailhead Gear demo app on :3200 (Claude assistant + OpenAI expert; mocks without keys); `pnpm example:shop:eval`
 - `pnpm agentscope eval run --dataset <name> --entry <file> [--baseline main --fail-on "score<-0.05"]` — the eval CLI (docs/guide/ci.md)
 - `pnpm example:eval --dataset <name> [--name "prompt v2"]` — the CLI on the example agent (`SUPPORT_SYSTEM_PROMPT` overrides its prompt)
 - `pnpm check` — lint + typecheck + tests (needs infra up: db tests use the `agentscope_test` database)

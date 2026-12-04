@@ -52,7 +52,7 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 - `docs/guide/tutorial.md` ↔ `e2e/tests/tutorial.spec.ts` (same steps; mock agent + `examples/support-agent/evals/refunds.jsonl`; change them together).
 - `e2e/tests/*.spec.ts` + `helpers.ts` (`signUp`, `createKey`, `sendTrace`, `waitForTrace`, `row`); `teardown.ts` deletes e2e-* users.
 - Deploy: `Dockerfile` (targets ingest/worker/web/migrate), `docker-compose.prod.yml`, `deploy/fly/`. Launch drafts: `docs/launch/`.
-- `bench/ingest.ts`, `bench/read.ts` — load/read benchmarks. `examples/support-agent/` — traced Claude agent (mock unless `ANTHROPIC_API_KEY`).
+- `bench/ingest.ts`, `bench/read.ts` — load/read benchmarks. `examples/support-agent/` — traced Claude agent (mock unless `ANTHROPIC_API_KEY`). `examples/gear-shop/` — real demo app (Claude assistant + OpenAI expert over A2A, feedback, sessions, eval; README = try-everything checklist).
 - Docs: `docs/guide/*` (user-facing: architecture, sdk, ingest-api, dashboard, testing), `docs/log/*` (per-week logs), `ROADMAP.md` (tasks), `docs/PLAN.md` (digest: `docs/context/PLAN-summary.md`), gotchas: `docs/context/decisions.md`.
 
 ## Where to change things

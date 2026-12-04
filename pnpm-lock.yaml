@@ -175,6 +175,21 @@ importers:
         specifier: ^4.2.0
         version: 4.2.0
 
+  examples/gear-shop:
+    dependencies:
+      '@agentscope/schema':
+        specifier: workspace:*
+        version: link:../../packages/schema
+      '@agentscope/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk-ts
+      '@anthropic-ai/sdk':
+        specifier: ^1.16.0
+        version: 1.16.0(zod@4.6.7)
+      openai:
+        specifier: ^7.69.0
+        version: 7.69.0(zod@4.6.7)
+
   examples/support-agent:
     dependencies:
       '@agentscope/schema':
@@ -2214,6 +2229,33 @@ packages:
     resolution: {integrity: sha512-y1HRYy8s/RlcBvDUwKXSmkODMdx4KSuIvloCnQYJ2LdBBC1asY4HtfhXwe3UWknLakATZDnbzht2Ijw3M1EqFg==}
     engines: {node: '>=9.4.0 || ^8.9.4'}
 
+  openai@7.69.0:
+    resolution: {integrity: sha512-zFuA6A69+xt/V+y2GKjDjT8hIX4Rtlem+uWvVoQQnbaUwOpWqh8dVwzF+P15ca4uG7mo73jCiSMkWEx1c2lYsg==}
+    engines: {node: '>=22.0.0'}
+    peerDependencies:
+      '@aws-sdk/credential-provider-node': '>=3.972.0 <4'
+      '@smithy/hash-node': '>=4.3.0 <5'
+      '@smithy/signature-v4': '>=5.4.0 <6'
+      google-auth-library: '>=9.15.1 <12'
+      undici: '>=5 <9'
+      ws: ^8.21.0
+      zod: ^3.25 || ^4.0
+    peerDependenciesMeta:
+      '@aws-sdk/credential-provider-node':
+        optional: true
+      '@smithy/hash-node':
+        optional: true
+      '@smithy/signature-v4':
+        optional: true
+      google-auth-library:
+        optional: true
+      undici:
+        optional: true
+      ws:
+        optional: true
+      zod:
+        optional: true
+
   pako@1.0.11:
     resolution: {integrity: sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==}
 
@@ -3804,6 +3846,10 @@ snapshots:
   obug@3.0.0: {}
 
   on-net-listen@1.1.2: {}
+
+  openai@7.69.0(zod@4.6.7):
+    optionalDependencies:
+      zod: 4.6.7
 
   pako@1.0.11: {}
 
