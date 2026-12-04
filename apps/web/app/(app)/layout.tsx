@@ -2,8 +2,10 @@ import { countOpenIssues } from "@agentscope/db";
 import { cookies } from "next/headers";
 import { Suspense } from "react";
 import { Count } from "@/components/ui";
+import { ENV_COOKIE, parseEnv } from "@/lib/env";
 import { db } from "@/lib/server";
 import { requireContext } from "@/lib/session";
+import { EnvSwitch } from "./env-switch";
 import { PaletteHost } from "./palette/palette-host";
 import { ProjectSwitcher } from "./project-switcher";
 import { ShortcutsHost } from "./shortcuts";
@@ -22,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <Sidebar
         collapsed={jar.get("as_sidebar")?.value === "collapsed"}
         projectSwitcher={<ProjectSwitcher current={slim(project)} projects={projects.map(slim)} />}
+        envSwitch={<EnvSwitch env={parseEnv(jar.get(ENV_COOKIE)?.value)} />}
         issuesBadge={
           // Streams in after the page: the count never delays navigation.
           <Suspense fallback={null}>

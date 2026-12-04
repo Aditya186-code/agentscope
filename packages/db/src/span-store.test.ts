@@ -482,3 +482,75 @@ describe("parseSearch", () => {
     expect(parseSearch('"')).toEqual({ text: '"', field: "all" });
   });
 });
+
+describe.each(stores)("%s environment (production vs eval runs)", (_kind, store) => {
+  it("env=prod hides eval-tagged runs, env=eval shows only them", async () => {
+    const [org] = await db
+      .insert(organizations)
+      .values({ name: "e", slug: `e-${crypto.randomUUID()}` })
+      .returning();
+    const [p] = await db
+      .insert(projects)
+      .values({ orgId: org?.id as string, name: "e", slug: "e" })
+      .returning();
+    const pid = p?.id as string;
+    const run = (trace: string, tags: string[]) =>
+      store.writeEvents(pid, [
+        {
+          type: "span-start",
+          span: {
+            id: `${trace}-r`,
+            traceId: trace,
+            parentId: null,
+            name: "agent",
+            type: "agent",
+            startTime: "2026-12-02T10:00:00.000Z",
+            sessionId: `sess-${trace}`,
+            tags,
+            attributes: {},
+          },
+        },
+        {
+          type: "span-start",
+          span: {
+            id: `${trace}-c`,
+            traceId: trace,
+            parentId: `${trace}-r`,
+            name: "llm",
+            type: "llm",
+            startTime: "2026-12-02T10:00:00.100Z",
+            tags: [],
+            attributes: {},
+          },
+        },
+        {
+          type: "span-end",
+          span: {
+            id: `${trace}-r`,
+            traceId: trace,
+            endTime: "2026-12-02T10:00:01.000Z",
+            status: "ok",
+          },
+        },
+      ]);
+    await run("prod-1", ["live"]);
+    await run("prod-2", []);
+    await run("eval-1", ["eval", "mock"]);
+
+    const ids = async (env?: "prod" | "eval") =>
+      (await store.listTraces(pid, { filters: { env } })).traces.map((t) => t.traceId).sort();
+    expect(await ids()).toEqual(["eval-1", "prod-1", "prod-2"]);
+    expect(await ids("prod")).toEqual(["prod-1", "prod-2"]);
+    expect(await ids("eval")).toEqual(["eval-1"]);
+
+    const since = new Date("2026-12-01T00:00:00.000Z");
+    const count = async (env?: "prod" | "eval") =>
+      (await store.getOverview(pid, { since, bucketSeconds: 3600, env })).totals.traces;
+    expect([await count(), await count("prod"), await count("eval")]).toEqual([3, 2, 1]);
+
+    const sessions = async (env?: "prod" | "eval") =>
+      (await store.listSessions(pid, { since, env })).map((s) => s.sessionId).sort();
+    expect(await sessions("prod")).toEqual(["sess-prod-1", "sess-prod-2"]);
+    expect(await sessions("eval")).toEqual(["sess-eval-1"]);
+  });
+});

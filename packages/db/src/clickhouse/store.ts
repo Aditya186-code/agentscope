@@ -5,6 +5,7 @@ import type { SpanInsert, SpanRow } from "../schema.ts";
 import {
   type DeleteFilter,
   decodeCursor,
+  EVAL_TAG,
   fillBuckets,
   type ListSessionsOptions,
   type ListTracesOptions,
@@ -16,6 +17,7 @@ import {
   type SessionSummary,
   type SpanStore,
   type SpanSummary,
+  type TraceEnv,
   type TraceFacets,
   type TraceListPage,
   type TraceSummary,
@@ -159,6 +161,14 @@ const TRACE_ROLLUP = `
   WHERE project_id = {projectId:String}
   GROUP BY trace_id`;
 
+/** HAVING condition on a rolled-up `tags` array for an environment. */
+const envCh = (env: TraceEnv | undefined, col: string) =>
+  env === "eval"
+    ? `has(${col}, '${EVAL_TAG}')`
+    : env === "prod"
+      ? `NOT has(${col}, '${EVAL_TAG}')`
+      : "1";
+
 export class ClickHouseSpanStore implements SpanStore {
   constructor(private readonly ch: ClickHouseClient) {}
 
@@ -271,14 +281,15 @@ export class ClickHouseSpanStore implements SpanStore {
                 FROM (
                   SELECT trace_id, anyLast(session_id) AS session_id, min(start_time) AS st,
                     max(end_time) AS et, max(has_error) AS err, sum(cost_usd) AS cost,
-                    sum(total_tokens) AS tok, anyLast(user_id) AS uid, anyLast(input_preview) AS inp
+                    sum(total_tokens) AS tok, anyLast(user_id) AS uid, anyLast(input_preview) AS inp,
+                    groupUniqArrayArray(tags) AS tg
                   FROM traces
                   WHERE project_id = {projectId:String} AND trace_id IN (
                     SELECT trace_id FROM traces WHERE project_id = {projectId:String}
                       AND session_id IS NOT NULL AND start_time >= {since:DateTime64(3)})
                   GROUP BY trace_id
                 )
-                WHERE session_id IS NOT NULL AND st IS NOT NULL
+                WHERE session_id IS NOT NULL AND st IS NOT NULL AND ${envCh(opts.env, "tg")}
                 GROUP BY session_id ORDER BY last_at DESC LIMIT {limit:UInt32}`,
         query_params: { projectId, since: toCh(since), limit },
         format: "JSONEachRow",
@@ -497,6 +508,7 @@ export class ClickHouseSpanStore implements SpanStore {
         "model",
         f.model,
       );
+    if (f.env) agg("groupUniqArrayArray(tags) AS a_tags", envCh(f.env, "a_tags"));
     if (f.status) agg("max(has_error) AS a_err", `a_err = ${f.status === "error" ? 1 : 0}`);
     if (f.minCostUsd != null)
       agg("sum(cost_usd) AS a_cost", "a_cost >= {minCost:Float64}", "minCost", f.minCostUsd);
@@ -594,7 +606,7 @@ export class ClickHouseSpanStore implements SpanStore {
 
   async getOverview(projectId: string, opts: OverviewOptions): Promise<Overview> {
     const params = { projectId, since: toCh(opts.since), bucket: opts.bucketSeconds };
-    const inner = `${TRACE_ROLLUP} HAVING start_time >= {since:DateTime64(3)} AND root_span_id IS NOT NULL`;
+    const inner = `${TRACE_ROLLUP} HAVING start_time >= {since:DateTime64(3)} AND root_span_id IS NOT NULL AND ${envCh(opts.env, "tags")}`;
     const [buckets, totals] = await Promise.all([
       this.ch
         .query({
