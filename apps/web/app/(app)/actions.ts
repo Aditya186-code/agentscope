@@ -49,8 +49,9 @@ import {
 import type { Explanation } from "@agentscope/evals";
 import { cannotReplay } from "@agentscope/replay";
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { auth } from "@/lib/auth";
 import { ENV_COOKIE, parseEnv } from "@/lib/env";
 import { parseJsonl } from "@/lib/evals";
 import { pickRuns } from "@/lib/replay-batches";
@@ -73,6 +74,12 @@ async function selectProject(projectId: string) {
     path: "/",
     maxAge: 60 * 60 * 24 * 365,
   });
+}
+
+/** Sidebar "Sign out": a plain form, so the shell ships no auth client. */
+export async function signOutAction() {
+  await auth.api.signOut({ headers: await headers() }).catch(() => null);
+  redirect("/login");
 }
 
 /** Production / Evals / All switch in the sidebar (a UI preference; setting it refreshes the page). */

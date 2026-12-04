@@ -2,7 +2,7 @@
 
 Each week ends with a **demo** — something I can show working. Tick boxes as I go; update "Current focus" at the start of each session.
 
-**Current focus:** UI redesign (`docs/design/redesign.md`), phases 1 (foundation), 1b (Production/Evals switch) and 2 (Home + charts) done; next: Trace page. Before that: research-backed features (`docs/research/post-week-8-roadmap.md`). Day logs: `docs/log/`
+**Current focus:** UI redesign (`docs/design/redesign.md`), phases 1 (foundation), 1b (Production/Evals switch) 2 (Home + charts) and 3 (Trace page) done; next: Traces list. Before that: research-backed features (`docs/research/post-week-8-roadmap.md`). Day logs: `docs/log/`
 
 ---
 

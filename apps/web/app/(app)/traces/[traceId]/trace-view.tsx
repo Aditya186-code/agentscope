@@ -4,27 +4,38 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { buttonClass } from "@/components/ui";
 import { fmtCost, fmtDuration, fmtTokens } from "@/lib/format";
 import { queueReviewAction } from "../../actions";
-
-const INSPECTOR_BTN =
-  "h-7 px-2.5 rounded-md border border-line hover:border-accent hover:text-accent text-[12px] font-medium";
+import { CopyButton } from "./copy-button";
+import { TYPE_COLOR, VIEW_COOKIE, type View } from "./shared";
 
 // Loaded only when someone opens it.
-const AddToDatasetDialog = dynamic(
-  () => import("./add-to-dataset").then((m) => m.AddToDatasetDialog),
-  { ssr: false },
-);
-const ReplayDialog = dynamic(() => import("./replay-dialog").then((m) => m.ReplayDialog), {
-  ssr: false,
-});
 const WhyPanel = dynamic(() => import("./why-panel").then((m) => m.WhyPanel), { ssr: false });
 const AgentGraphPanel = dynamic(() => import("./agent-graph").then((m) => m.AgentGraphPanel), {
   ssr: false,
 });
+// The inspector's code loads right after first paint (its content is fetched anyway).
+const Inspector = dynamic(() => import("./inspector").then((m) => m.Inspector), {
+  ssr: false,
+  loading: () => (
+    <aside className="lg:w-[44%] lg:max-w-[640px] shrink-0 bg-surface p-4">
+      <div className="h-4 w-1/2 rounded bg-raised animate-pulse" />
+    </aside>
+  ),
+});
+const Transcript = dynamic(() => import("./transcript").then((m) => m.Transcript), {
+  ssr: false,
+  loading: () => <p className="p-6 text-faint text-sm">Loading transcript…</p>,
+});
+
+/** Which view the trace opens in; remembered per browser. */
+
+/** Bigger runs open in Tree (the transcript shows at most 300 steps). */
+const TRANSCRIPT_MAX = 300;
 
 /** A suggested fix to open in the replay dialog (from "Why did this fail?"). */
-type Fix = { replaySpanId: string; system?: string; model?: string; maxTokens?: number };
+export type Fix = { replaySpanId: string; system?: string; model?: string; maxTokens?: number };
 
 export interface ViewSpan {
   id: string;
@@ -57,20 +68,6 @@ interface Row {
   hasChildren: boolean;
 }
 
-interface Payload {
-  input: unknown;
-  output: unknown;
-  attributes: Record<string, string> | null;
-}
-
-const TYPE_COLOR: Record<string, string> = {
-  agent: "bg-agent",
-  llm: "bg-llm",
-  tool: "bg-tool",
-  retrieval: "bg-retrieval",
-  custom: "bg-custom",
-};
-
 const tokensOf = (s: ViewSpan) =>
   (s.promptTokens ?? 0) +
   (s.completionTokens ?? 0) +
@@ -91,6 +88,7 @@ export function TraceView({
   review = null,
   feedback = [],
   initialWhy = false,
+  initialView,
 }: {
   traceId: string;
   spans: ViewSpan[];
@@ -111,6 +109,8 @@ export function TraceView({
   } | null;
   /** Open "Why did this fail?" right away (?why=1, from an issue page). */
   initialWhy?: boolean;
+  /** The view this browser last used (cookie). */
+  initialView?: View;
 }) {
   const router = useRouter();
   const [why, setWhy] = useState(initialWhy);
@@ -148,6 +148,49 @@ export function TraceView({
     if (!Number.isFinite(t1)) t1 = t0;
     return { childrenOf, roots, t0, total: Math.max(t1 - t0, 1) };
   }, [spans]);
+
+  // ∑ cost of each span and everything under it (post-order over the tree).
+  const subtreeCost = useMemo(() => {
+    const out = new Map<string, number>();
+    const order: ViewSpan[] = [];
+    const stack = [...roots];
+    while (stack.length) {
+      const s = stack.pop() as ViewSpan;
+      order.push(s);
+      for (const k of childrenOf.get(s.id) ?? []) stack.push(k);
+    }
+    for (let i = order.length - 1; i >= 0; i--) {
+      const s = order[i] as ViewSpan;
+      let c = s.costUsd ?? 0;
+      for (const k of childrenOf.get(s.id) ?? []) c += out.get(k.id) ?? 0;
+      out.set(s.id, c);
+    }
+    return out;
+  }, [childrenOf, roots]);
+
+  // Transcript by default for agent runs that fit; the last choice wins after that.
+  const canTranscript = spans.length <= TRANSCRIPT_MAX;
+  const [view, setViewState] = useState<View>(() =>
+    !canTranscript ? "tree" : (initialView ?? (roots[0]?.type === "agent" ? "transcript" : "tree")),
+  );
+  const setView = useCallback((v: View) => {
+    setViewState(v);
+    // biome-ignore lint/suspicious/noDocumentCookie: tiny UI preference, read on the server
+    document.cookie = `${VIEW_COOKIE}=${v}; path=/; max-age=31536000; samesite=lax`;
+  }, []);
+
+  // Find in this trace: matches on name / model; Enter (or n) jumps to the next one.
+  const [find, setFind] = useState<string | null>(null);
+  const findRef = useRef<HTMLInputElement>(null);
+  const matches = useMemo(() => {
+    const q = find?.trim().toLowerCase();
+    if (!q) return null;
+    return new Set(
+      spans
+        .filter((s) => `${s.name ?? ""} ${s.model ?? ""} ${s.type}`.toLowerCase().includes(q))
+        .map((s) => s.id),
+    );
+  }, [find, spans]);
 
   const rows = useMemo(() => {
     // Iterative depth-first walk: deep traces can't overflow the stack.
@@ -188,14 +231,15 @@ export function TraceView({
   // 10k-span trace opens and navigates as fast as a small one. Rows are ROW_H tall.
   const listRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState({ top: 0, height: 1200 });
+  const [vp, setVp] = useState({ top: 0, height: 1200 });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-attach when the tree mounts again after Transcript
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
     let frame = 0;
     const update = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setView({ top: el.scrollTop, height: el.clientHeight }));
+      frame = requestAnimationFrame(() => setVp({ top: el.scrollTop, height: el.clientHeight }));
     };
     update();
     el.addEventListener("scroll", update, { passive: true });
@@ -206,7 +250,7 @@ export function TraceView({
       el.removeEventListener("scroll", update);
       ro.disconnect();
     };
-  }, []);
+  }, [view]);
   const selectedIndex = rows.findIndex((r) => r.span.id === selectedId);
   useEffect(() => {
     const el = listRef.current;
@@ -218,14 +262,18 @@ export function TraceView({
       el.scrollTop = top + ROW_H - el.clientHeight;
   }, [selectedIndex]);
   const headH = headRef.current?.offsetHeight ?? 33;
-  const first = Math.max(0, Math.floor((view.top - headH) / ROW_H) - OVERSCAN);
-  const last = Math.min(
-    rows.length,
-    Math.ceil((view.top - headH + view.height) / ROW_H) + OVERSCAN,
-  );
+  const first = Math.max(0, Math.floor((vp.top - headH) / ROW_H) - OVERSCAN);
+  const last = Math.min(rows.length, Math.ceil((vp.top - headH + vp.height) / ROW_H) + OVERSCAN);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "f") {
+        e.preventDefault();
+        setView("tree");
+        setFind((f) => f ?? "");
+        requestAnimationFrame(() => findRef.current?.focus());
+        return;
+      }
       if (
         e.metaKey ||
         e.ctrlKey ||
@@ -234,6 +282,14 @@ export function TraceView({
       )
         return;
       const i = rows.findIndex((r) => r.span.id === selectedId);
+      // Next / previous error in reading order (expands nothing: errors inside
+      // collapsed parents are skipped, like a search in the visible tree).
+      const jumpError = (dir: 1 | -1) => {
+        for (let k = 1; k <= rows.length; k++) {
+          const r = rows[(i + dir * k + rows.length * k) % rows.length];
+          if (r?.span.status === "error") return setSelectedId(r.span.id);
+        }
+      };
       const move = (d: number) => {
         const r = rows[Math.max(0, Math.min(rows.length - 1, i + d))];
         if (r) setSelectedId(r.span.id);
@@ -248,13 +304,21 @@ export function TraceView({
         if (!collapsed.has(selectedId) && rows[i]?.hasChildren) toggle(selectedId);
       } else if (e.key === "ArrowRight" || e.key === "l") {
         if (collapsed.has(selectedId)) toggle(selectedId);
+      } else if (e.key === "e") jumpError(1);
+      else if (e.key === "E") jumpError(-1);
+      else if (e.key === "t" && canTranscript) setView(view === "tree" ? "transcript" : "tree");
+      else if (e.key === "/") {
+        e.preventDefault();
+        setView("tree");
+        setFind((f) => f ?? "");
+        requestAnimationFrame(() => findRef.current?.focus());
       } else if (e.key === "w") setWhy((v) => !v);
       else if (e.key === "g" && agentCount > 1) setGraph((v) => !v);
       else if (e.key === "Escape") router.push("/traces");
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [rows, selectedId, collapsed, toggle, router, agentCount]);
+  }, [rows, selectedId, collapsed, toggle, router, agentCount, canTranscript, view, setView]);
 
   const totals = useMemo(() => {
     let tokens = 0;
@@ -275,90 +339,122 @@ export function TraceView({
   return (
     <div className="flex-1 flex flex-col min-h-0">
       {/* Trace header */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 border-b border-line bg-surface">
-        <Link href="/traces" className="text-muted hover:text-fg" title="Back to traces (Esc)">
-          ← Traces
-        </Link>
-        <h1 className="font-semibold text-[14px]">{root?.name ?? "Trace"}</h1>
-        {totals.errors > 0 ? (
-          <span className="text-[11px] font-mono px-2 py-0.5 rounded-full border border-error text-error">
-            {totals.errors} error{totals.errors > 1 ? "s" : ""}
-          </span>
-        ) : (
-          <span className="text-[11px] font-mono px-2 py-0.5 rounded-full border border-ok text-ok">
-            ok
-          </span>
-        )}
-        <Stat k="duration" v={fmtDuration(total)} />
-        <Stat k="spans" v={String(spans.length)} />
-        <Stat k="tokens" v={fmtTokens(totals.tokens)} />
-        <Stat k="cost" v={fmtCost(totals.cost)} />
-        {root?.userId && <Stat k="user" v={root.userId} />}
-        {root?.sessionId && (
+      <header className="border-b border-line bg-surface px-5 py-3 flex flex-col gap-3">
+        <div className="flex items-center gap-3 min-w-0 flex-wrap">
           <Link
-            href={`/sessions/${encodeURIComponent(root.sessionId)}`}
-            className="text-[12px] text-muted hover:text-accent"
-            title="Open the whole conversation"
+            href="/traces"
+            className="text-sm text-muted hover:text-fg"
+            title="Back to traces (Esc)"
           >
-            <span className="text-faint">session</span>{" "}
-            <span className="font-mono">{root.sessionId.slice(0, 16)}</span>
+            ← Traces
           </Link>
+          <h1 className="text-lg font-semibold tracking-tight truncate min-w-0">
+            {root?.name ?? "Trace"}
+          </h1>
+          {totals.errors > 0 ? (
+            <span className="inline-flex items-center h-5 px-1.5 rounded-[5px] bg-error-soft text-error text-2xs font-medium">
+              {totals.errors} failed step{totals.errors > 1 ? "s" : ""}
+            </span>
+          ) : root && root.end == null ? (
+            <span className="inline-flex items-center h-5 px-1.5 rounded-[5px] bg-warn-soft text-warn text-2xs font-medium">
+              Running
+            </span>
+          ) : (
+            <span className="inline-flex items-center h-5 px-1.5 rounded-[5px] bg-ok-soft text-ok text-2xs font-medium">
+              OK
+            </span>
+          )}
+          <div className="ml-auto flex items-center gap-2 shrink-0">
+            <ReviewChip traceId={traceId} review={review} />
+            {agentCount > 1 && (
+              <button
+                type="button"
+                onClick={() => setGraph((v) => !v)}
+                aria-pressed={graph}
+                className={buttonClass("secondary", "sm", graph ? "border-accent text-accent" : "")}
+                title="Which agent called which, with their LLM calls, tools and cost (g)"
+              >
+                {agentCount} agents
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setWhy((v) => !v)}
+              className={buttonClass(
+                totals.errors > 0 || issues.length > 0 ? "primary" : "secondary",
+                "sm",
+              )}
+              title="Claude reads the run and points at the step that went wrong (w)"
+            >
+              {totals.errors > 0 || issues.length > 0 ? "Why did this fail?" : "Explain this run"}
+            </button>
+          </div>
+        </div>
+        <dl className="flex flex-wrap gap-x-7 gap-y-2">
+          <Fact k="Duration" v={fmtDuration(total)} />
+          <Fact k="Steps" v={String(spans.length)} />
+          <Fact k="Tokens" v={fmtTokens(totals.tokens)} />
+          <Fact k="Cost" v={fmtCost(totals.cost)} />
+          {root?.userId && <Fact k="User" v={root.userId} />}
+          {root?.sessionId && (
+            <Fact
+              k="Session"
+              v={
+                <Link
+                  href={`/sessions/${encodeURIComponent(root.sessionId)}`}
+                  className="hover:text-accent font-mono"
+                  title="Open the whole conversation"
+                >
+                  {root.sessionId.slice(0, 12)}…
+                </Link>
+              }
+            />
+          )}
+          <Fact
+            k="Trace ID"
+            v={
+              <span className="inline-flex items-center gap-1 font-mono">
+                <span className="truncate max-w-[180px]" title={traceId}>
+                  {traceId.slice(0, 12)}…
+                </span>
+                <CopyButton text={traceId} label="Copy trace ID" />
+              </span>
+            }
+          />
+        </dl>
+        {(issues.length > 0 || scores.length > 0 || feedback.length > 0 || replayOf) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {issues.map((i) => (
+              <Link
+                key={i.id}
+                href={`/issues/${i.id}`}
+                title={i.title}
+                className="text-xs h-6 inline-flex items-center px-2 rounded-full bg-error-soft text-error hover:underline max-w-[280px] truncate"
+              >
+                ⚑ {i.label}
+              </Link>
+            ))}
+            {scores.map((s) => (
+              <span
+                key={s.rule}
+                title={`${s.reason ?? ""}\n(${s.judgedBy === "rule" ? "rule check, no LLM" : s.judgedBy})`.trim()}
+                className={`text-xs h-6 inline-flex items-center px-2 rounded-full border tabular ${s.score >= 0.75 ? "border-ok text-ok" : s.score >= 0.5 ? "border-warn text-warn" : "border-error text-error"}`}
+              >
+                {s.rule} {Math.round(s.score * 100)}%
+              </span>
+            ))}
+            {feedback.length > 0 && <FeedbackChip feedback={feedback} />}
+            {replayOf && (
+              <Link
+                href={`/compare?a=${encodeURIComponent(replayOf)}&b=${encodeURIComponent(traceId)}`}
+                className="text-xs text-accent hover:underline"
+              >
+                Compare with original →
+              </Link>
+            )}
+          </div>
         )}
-        {agentCount > 1 && (
-          <button
-            type="button"
-            onClick={() => setGraph((v) => !v)}
-            aria-pressed={graph}
-            className={`h-6 px-2 rounded-md border text-[12px] ${graph ? "border-accent text-accent" : "border-line hover:border-accent hover:text-accent"}`}
-            title="Which agent called which, with their LLM calls, tools and cost (g)"
-          >
-            {agentCount} agents
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={() => setWhy((v) => !v)}
-          className="h-6 px-2 rounded-md border border-line hover:border-accent hover:text-accent text-[12px]"
-          title="Claude reads the run and points at the step that went wrong (w)"
-        >
-          {totals.errors > 0 || issues.length > 0 ? "Why did this fail?" : "Explain this run"}
-        </button>
-        {issues.map((i) => (
-          <Link
-            key={i.id}
-            href={`/issues/${i.id}`}
-            title={i.title}
-            className="text-[11px] px-2 py-0.5 rounded-full bg-error-soft text-error hover:underline max-w-[240px] truncate"
-          >
-            ⚑ {i.label}
-          </Link>
-        ))}
-        {scores.map((s) => (
-          <span
-            key={s.rule}
-            title={`${s.reason ?? ""}\n(${s.judgedBy === "rule" ? "rule check, no LLM" : s.judgedBy})`.trim()}
-            className={`text-[11px] px-2 py-0.5 rounded-full border tabular ${s.score >= 0.75 ? "border-ok text-ok" : s.score >= 0.5 ? "border-warn text-warn" : "border-error text-error"}`}
-          >
-            {s.rule} {Math.round(s.score * 100)}%
-          </span>
-        ))}
-        {feedback.length > 0 && <FeedbackChip feedback={feedback} />}
-        <ReviewChip traceId={traceId} review={review} />
-        {replayOf && (
-          <Link
-            href={`/compare?a=${encodeURIComponent(replayOf)}&b=${encodeURIComponent(traceId)}`}
-            className="text-accent hover:underline text-[12px]"
-          >
-            Compare with original →
-          </Link>
-        )}
-        <span
-          className="ml-auto font-mono text-[11px] text-faint truncate max-w-[220px]"
-          title={traceId}
-        >
-          {traceId}
-        </span>
-      </div>
+      </header>
 
       {graph && (
         <AgentGraphPanel spans={spans} onSelect={setSelectedId} onClose={() => setGraph(false)} />
@@ -378,88 +474,188 @@ export function TraceView({
       )}
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
-        {/* Span tree + waterfall */}
-        <div
-          ref={listRef}
-          className="lg:flex-1 min-w-0 overflow-auto border-b lg:border-b-0 lg:border-r border-line max-h-[50vh] lg:max-h-none"
-        >
-          <div className="min-w-[620px]">
+        <div className="lg:flex-1 min-w-0 min-h-0 flex flex-col border-b lg:border-b-0 lg:border-r border-line max-h-[55vh] lg:max-h-none">
+          <div className="h-10 shrink-0 px-3 flex items-center gap-2 border-b border-line bg-surface">
             <div
-              ref={headRef}
-              className="grid grid-cols-[minmax(220px,38%)_1fr_84px] gap-3 px-4 py-2 text-[11px] uppercase tracking-wider text-faint sticky top-0 bg-bg z-10 border-b border-line"
+              role="tablist"
+              aria-label="View"
+              className="inline-flex p-0.5 rounded-control bg-raised border border-line"
             >
-              <span>Span</span>
-              <span className="flex justify-between font-mono normal-case tracking-normal">
-                <span>0</span>
-                <span>{fmtDuration(total / 2)}</span>
-                <span>{fmtDuration(total)}</span>
-              </span>
-              <span className="text-right">Time</span>
-            </div>
-            <div style={{ height: first * ROW_H }} aria-hidden />
-            {rows.slice(first, last).map(({ span: s, depth, hasChildren }) => {
-              const left = s.start != null ? ((s.start - t0) / total) * 100 : 0;
-              const dur = s.start != null && s.end != null ? s.end - s.start : null;
-              const width = dur != null ? Math.max((dur / total) * 100, 0.4) : 0.4;
-              const isSel = s.id === selected?.id;
-              const isErr = s.status === "error";
-              return (
-                // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: rows are driven by the global j/k/arrow handler
-                <div
-                  key={s.id}
-                  data-id={s.id}
-                  onClick={() => setSelectedId(s.id)}
-                  className={`grid grid-cols-[minmax(220px,38%)_1fr_84px] gap-3 items-center px-4 h-8 cursor-default border-b border-line/60 ${
-                    isSel ? "bg-accent-soft" : "hover:bg-raised"
-                  }`}
+              {(["transcript", "tree"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === v}
+                  disabled={v === "transcript" && !canTranscript}
+                  title={
+                    v === "transcript"
+                      ? canTranscript
+                        ? "Read the run as a story (t)"
+                        : `Transcript shows runs up to ${TRANSCRIPT_MAX} steps`
+                      : "Step tree with timeline (t)"
+                  }
+                  onClick={() => setView(v)}
+                  className="h-6 px-2.5 rounded-[5px] text-xs font-medium text-muted hover:text-fg aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-panel disabled:opacity-40"
                 >
-                  <span
-                    className="flex items-center gap-1.5 min-w-0"
-                    style={{ paddingLeft: depth * 14 }}
-                  >
-                    {hasChildren ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggle(s.id);
-                        }}
-                        className="size-4 grid place-items-center text-faint hover:text-fg"
-                        aria-label={collapsed.has(s.id) ? "Expand" : "Collapse"}
-                      >
-                        {collapsed.has(s.id) ? "▸" : "▾"}
-                      </button>
-                    ) : (
-                      <span className="size-4" />
-                    )}
-                    <span
-                      className={`size-2 rounded-[2px] shrink-0 ${TYPE_COLOR[s.type] ?? "bg-custom"}`}
-                    />
-                    <span className={`truncate ${isErr ? "text-error" : ""}`} title={s.name ?? ""}>
-                      {label(s)}
-                    </span>
-                    {s.type === "llm" && s.costUsd != null && (
-                      <span className="ml-1 font-mono text-[11px] text-faint tabular shrink-0">
-                        {fmtCost(s.costUsd)}
-                      </span>
-                    )}
-                  </span>
-                  <span className="relative h-3">
-                    <span
-                      className={`absolute top-0 h-3 rounded-[2px] ${isErr ? "bg-error" : (TYPE_COLOR[s.type] ?? "bg-custom")} ${
-                        s.end == null ? "opacity-50" : ""
-                      }`}
-                      style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }}
-                    />
-                  </span>
-                  <span className="text-right font-mono tabular text-muted text-[12px]">
-                    {fmtDuration(dur)}
-                  </span>
-                </div>
-              );
-            })}
-            <div style={{ height: (rows.length - last) * ROW_H }} aria-hidden />
+                  {v === "transcript" ? "Transcript" : "Tree"}
+                </button>
+              ))}
+            </div>
+            {find !== null ? (
+              <input
+                ref={findRef}
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setFind(null);
+                    e.stopPropagation();
+                  } else if (e.key === "Enter" && matches?.size) {
+                    const i = rows.findIndex((r) => r.span.id === selectedId);
+                    for (let k = 1; k <= rows.length; k++) {
+                      const r = rows[(i + (e.shiftKey ? -k : k) + rows.length * k) % rows.length];
+                      if (r && matches.has(r.span.id)) {
+                        setSelectedId(r.span.id);
+                        break;
+                      }
+                    }
+                  }
+                }}
+                placeholder="Find a step…  (Enter: next, Esc: close)"
+                aria-label="Find a step in this trace"
+                className="h-7 w-64 px-2 rounded-control border border-line-strong bg-surface text-sm outline-none focus:border-accent"
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setView("tree");
+                  setFind("");
+                  requestAnimationFrame(() => findRef.current?.focus());
+                }}
+                className={buttonClass("ghost", "sm")}
+                title="Find a step (/ or ⌘F)"
+              >
+                Find
+              </button>
+            )}
+            {matches && (
+              <span className="text-xs text-muted tabular">
+                {matches.size} match{matches.size === 1 ? "" : "es"}
+              </span>
+            )}
+            <span className="ml-auto text-2xs text-faint hidden xl:block">
+              j/k move · e next error · t switch view · w explain
+            </span>
           </div>
+          {view === "transcript" && canTranscript ? (
+            <div className="flex-1 min-h-0 overflow-auto bg-bg">
+              <Transcript
+                traceId={traceId}
+                roots={roots}
+                childrenOf={childrenOf}
+                subtreeCost={subtreeCost}
+                selectedId={selected?.id ?? ""}
+                onSelect={setSelectedId}
+              />
+            </div>
+          ) : (
+            <div ref={listRef} className="flex-1 min-h-0 overflow-auto">
+              <div className="min-w-[620px]">
+                <div
+                  ref={headRef}
+                  className="grid grid-cols-[minmax(220px,38%)_1fr_84px] gap-3 px-4 py-2 text-[11px] uppercase tracking-wider text-faint sticky top-0 bg-bg z-10 border-b border-line"
+                >
+                  <span>Span</span>
+                  <span className="flex justify-between font-mono normal-case tracking-normal">
+                    <span>0</span>
+                    <span>{fmtDuration(total / 2)}</span>
+                    <span>{fmtDuration(total)}</span>
+                  </span>
+                  <span className="text-right">Time</span>
+                </div>
+                <div style={{ height: first * ROW_H }} aria-hidden />
+                {rows.slice(first, last).map(({ span: s, depth, hasChildren }) => {
+                  const left = s.start != null ? ((s.start - t0) / total) * 100 : 0;
+                  const dur = s.start != null && s.end != null ? s.end - s.start : null;
+                  const width = dur != null ? Math.max((dur / total) * 100, 0.4) : 0.4;
+                  const isSel = s.id === selected?.id;
+                  const isErr = s.status === "error";
+                  return (
+                    // biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: rows are driven by the global j/k/arrow handler
+                    <div
+                      key={s.id}
+                      data-id={s.id}
+                      onClick={() => setSelectedId(s.id)}
+                      className={`grid grid-cols-[minmax(220px,38%)_1fr_84px] gap-3 items-center px-4 h-8 cursor-default border-b border-line/60 ${
+                        isSel
+                          ? "bg-accent-soft"
+                          : matches?.has(s.id)
+                            ? "bg-warn-soft"
+                            : "hover:bg-raised"
+                      }`}
+                    >
+                      <span
+                        className="flex items-center gap-1.5 min-w-0"
+                        style={{ paddingLeft: depth * 14 }}
+                      >
+                        {hasChildren ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggle(s.id);
+                            }}
+                            className="size-4 grid place-items-center text-faint hover:text-fg"
+                            aria-label={collapsed.has(s.id) ? "Expand" : "Collapse"}
+                          >
+                            {collapsed.has(s.id) ? "▸" : "▾"}
+                          </button>
+                        ) : (
+                          <span className="size-4" />
+                        )}
+                        <span
+                          className={`size-2 rounded-[2px] shrink-0 ${TYPE_COLOR[s.type] ?? "bg-custom"}`}
+                        />
+                        <span
+                          className={`truncate ${isErr ? "text-error" : ""}`}
+                          title={s.name ?? ""}
+                        >
+                          {label(s)}
+                        </span>
+                        {s.type === "llm" && s.costUsd != null && (
+                          <span className="ml-1 font-mono text-[11px] text-faint tabular shrink-0">
+                            {fmtCost(s.costUsd)}
+                          </span>
+                        )}
+                        {hasChildren && (subtreeCost.get(s.id) ?? 0) > 0 && (
+                          <span
+                            className="ml-1 font-mono text-[11px] text-faint tabular shrink-0"
+                            title="Total cost of this step and everything under it"
+                          >
+                            ∑ {fmtCost(subtreeCost.get(s.id))}
+                          </span>
+                        )}
+                      </span>
+                      <span className="relative h-3">
+                        <span
+                          className={`absolute top-0 h-3 rounded-[2px] ${isErr ? "bg-error" : (TYPE_COLOR[s.type] ?? "bg-custom")} ${
+                            s.end == null ? "opacity-50" : ""
+                          }`}
+                          style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }}
+                        />
+                      </span>
+                      <span className="text-right font-mono tabular text-muted text-[12px]">
+                        {fmtDuration(dur)}
+                      </span>
+                    </div>
+                  );
+                })}
+                <div style={{ height: (rows.length - last) * ROW_H }} aria-hidden />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Inspector */}
@@ -476,315 +672,12 @@ export function TraceView({
   );
 }
 
-function Stat({ k, v }: { k: string; v: string }) {
+/** A labelled fact in the trace header. */
+function Fact({ k, v }: { k: string; v: React.ReactNode }) {
   return (
-    <span className="font-mono text-[12px] text-faint tabular">
-      {k} <span className="text-fg">{v}</span>
-    </span>
-  );
-}
-
-const payloadCache = new Map<string, Payload>();
-
-function Inspector({
-  traceId,
-  span,
-  fix,
-  onFixUsed,
-}: {
-  traceId: string;
-  span: ViewSpan;
-  /** A suggested fix for this span: opens the replay dialog pre-filled. */
-  fix: Fix | null;
-  onFixUsed: () => void;
-}) {
-  const key = `${traceId}/${span.id}`;
-  const [payload, setPayload] = useState<Payload | null>(payloadCache.get(key) ?? null);
-  const [error, setError] = useState<string | null>(null);
-  const [raw, setRaw] = useState(false);
-  const [replaying, setReplaying] = useState(false);
-  const [adding, setAdding] = useState(false);
-
-  useEffect(() => {
-    const cached = payloadCache.get(key);
-    if (cached) {
-      setPayload(cached);
-      return;
-    }
-    setPayload(null);
-    setError(null);
-    const ctrl = new AbortController();
-    fetch(`/api/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(span.id)}`, {
-      signal: ctrl.signal,
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((p: Payload) => {
-        payloadCache.set(key, p);
-        setPayload(p);
-      })
-      .catch(
-        (e: Error) =>
-          e.name !== "AbortError" && setError(`Couldn't load span details (${e.message}).`),
-      );
-    return () => ctrl.abort();
-  }, [key, traceId, span.id]);
-
-  const dur = span.start != null && span.end != null ? span.end - span.start : null;
-  const isLlm = span.type === "llm";
-
-  return (
-    <aside className="lg:w-[44%] lg:max-w-[640px] shrink-0 min-w-0 overflow-auto bg-surface">
-      <div className="px-4 py-3 border-b border-line flex flex-col gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className={`size-2.5 rounded-[2px] shrink-0 ${TYPE_COLOR[span.type] ?? "bg-custom"}`}
-          />
-          <h2 className="font-semibold text-[14px] truncate">{span.name ?? "(unnamed)"}</h2>
-          <span className="text-[11px] font-mono text-faint uppercase">{span.type}</span>
-          {span.status === "error" && (
-            <span className="text-[11px] font-mono text-error">error</span>
-          )}
-          {payload && (
-            <span className="ml-auto flex gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setAdding(true)}
-                className={INSPECTOR_BTN}
-                title="Save this step's input and output as a test case"
-              >
-                + Dataset
-              </button>
-              {isLlm && span.end != null && (
-                <button
-                  type="button"
-                  onClick={() => setReplaying(true)}
-                  className={INSPECTOR_BTN}
-                  title="Edit the prompt or model and re-run from this step"
-                >
-                  ↻ Replay from here
-                </button>
-              )}
-            </span>
-          )}
-        </div>
-        {adding && payload && (
-          <AddToDatasetDialog
-            traceId={traceId}
-            spanId={span.id}
-            spanType={span.type}
-            input={payload.input}
-            output={payload.output}
-            onClose={() => setAdding(false)}
-          />
-        )}
-        {(replaying || fix) && payload && (
-          <ReplayDialog
-            traceId={traceId}
-            spanId={span.id}
-            input={payload.input}
-            initial={fix ?? undefined}
-            onClose={() => {
-              setReplaying(false);
-              onFixUsed();
-            }}
-          />
-        )}
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12px]">
-          <Meta k="Duration" v={fmtDuration(dur)} />
-          {span.model && <Meta k="Model" v={span.model} />}
-          {isLlm && (
-            <Meta
-              k="Tokens"
-              v={`${span.promptTokens ?? 0} in · ${span.completionTokens ?? 0} out${
-                span.cacheReadTokens ? ` · ${span.cacheReadTokens} cache read` : ""
-              }${span.cacheWriteTokens ? ` · ${span.cacheWriteTokens} cache write` : ""}`}
-            />
-          )}
-          {span.costUsd != null && <Meta k="Cost" v={fmtCost(span.costUsd)} />}
-          {span.start != null && <Meta k="Started" v={new Date(span.start).toLocaleTimeString()} />}
-        </dl>
-        {span.errorMessage && <ErrorBox message={span.errorMessage} />}
-      </div>
-
-      <div className="px-4 py-3 flex flex-col gap-4">
-        {error && <p className="text-error text-[12px]">{error}</p>}
-        {!payload && !error && <p className="text-faint text-[12px]">Loading input and output…</p>}
-        {payload && (
-          <>
-            {isLlm && (
-              <label className="flex items-center gap-2 text-[12px] text-muted self-end">
-                <input
-                  id="raw-json"
-                  type="checkbox"
-                  checked={raw}
-                  onChange={(e) => setRaw(e.target.checked)}
-                />
-                Raw JSON
-              </label>
-            )}
-            <Section title="Input">
-              {isLlm && !raw ? <LlmInput value={payload.input} /> : <Json value={payload.input} />}
-            </Section>
-            <Section title="Output">
-              {isLlm && !raw ? (
-                <LlmOutput value={payload.output} />
-              ) : (
-                <Json value={payload.output} />
-              )}
-            </Section>
-            {payload.attributes && Object.keys(payload.attributes).length > 0 && (
-              <Section title="Attributes">
-                <Json value={payload.attributes} />
-              </Section>
-            )}
-          </>
-        )}
-      </div>
-    </aside>
-  );
-}
-
-function Meta({ k, v }: { k: string; v: string }) {
-  return (
-    <>
-      <dt className="text-faint">{k}</dt>
-      <dd className="font-mono tabular break-all">{v}</dd>
-    </>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col gap-2 min-w-0">
-      <h3 className="text-[11px] uppercase tracking-wider text-faint">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Json({ value }: { value: unknown }) {
-  if (value === null || value === undefined) return <p className="text-faint text-[12px]">None</p>;
-  const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  return (
-    <pre className="font-mono text-[12px] leading-relaxed bg-raised rounded-md p-3 whitespace-pre-wrap break-words max-h-[480px] overflow-auto">
-      {text}
-    </pre>
-  );
-}
-
-type Block = {
-  type?: string;
-  text?: string;
-  name?: string;
-  input?: unknown;
-  content?: unknown;
-  is_error?: boolean;
-};
-
-function blocksOf(content: unknown): Block[] {
-  if (typeof content === "string") return [{ type: "text", text: content }];
-  return Array.isArray(content) ? (content as Block[]) : [];
-}
-
-function BlockView({ b }: { b: Block }) {
-  switch (b.type) {
-    case "text":
-      return <p className="whitespace-pre-wrap break-words">{b.text}</p>;
-    case "tool_use":
-      return (
-        <p className="font-mono text-[12px] text-tool break-words">
-          → {b.name}({JSON.stringify(b.input)})
-        </p>
-      );
-    case "tool_result": {
-      const text = typeof b.content === "string" ? b.content : JSON.stringify(b.content);
-      return (
-        <p
-          className={`font-mono text-[12px] break-words ${b.is_error ? "text-error" : "text-muted"}`}
-        >
-          ← {b.is_error ? "error: " : ""}
-          {text.length > 400 ? `${text.slice(0, 400)}…` : text}
-        </p>
-      );
-    }
-    case "thinking":
-    case "redacted_thinking":
-      return <p className="text-faint text-[12px] italic">(thinking)</p>;
-    default:
-      return <p className="font-mono text-[12px] text-faint">[{b.type ?? "block"}]</p>;
-  }
-}
-
-function Message({ who, content }: { who: string; content: unknown }) {
-  const blocks = blocksOf(content);
-  return (
-    <div className="flex flex-col gap-1 border-l-2 border-line pl-3">
-      <span className="text-[11px] uppercase tracking-wider text-faint">{who}</span>
-      {blocks.length === 0 ? (
-        <p className="text-faint">(empty)</p>
-      ) : (
-        // biome-ignore lint/suspicious/noArrayIndexKey: static, never reordered
-        blocks.map((b, i) => <BlockView key={i} b={b} />)
-      )}
-    </div>
-  );
-}
-
-function LlmInput({ value }: { value: unknown }) {
-  const v = (value ?? {}) as {
-    system?: unknown;
-    messages?: Array<{ role: string; content: unknown }>;
-    tools?: Array<{ name?: string }>;
-  };
-  if (!Array.isArray(v.messages)) return <Json value={value} />;
-  return (
-    <div className="flex flex-col gap-3 text-[13px]">
-      {v.system != null && <Message who="system" content={v.system} />}
-      {v.messages.map((m, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: messages have no ids and never reorder
-        <Message key={i} who={m.role} content={m.content} />
-      ))}
-      {Array.isArray(v.tools) && v.tools.length > 0 && (
-        <p className="text-[12px] text-faint">
-          Tools available:{" "}
-          <span className="font-mono">{v.tools.map((t) => t.name).join(", ")}</span>
-        </p>
-      )}
-    </div>
-  );
-}
-
-function LlmOutput({ value }: { value: unknown }) {
-  const v = (value ?? {}) as { content?: unknown; stop_reason?: string };
-  if (v.content === undefined) return <Json value={value} />;
-  return (
-    <div className="flex flex-col gap-2 text-[13px]">
-      <Message who="assistant" content={v.content} />
-      {v.stop_reason && (
-        <p className="text-[12px] text-faint">
-          Stop reason: <span className="font-mono">{v.stop_reason}</span>
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** First line is the error; the rest (stack frames from the SDK) is muted and collapsible. */
-function ErrorBox({ message }: { message: string }) {
-  const [head, ...frames] = message.split("\n");
-  return (
-    <div className="text-[12px] font-mono bg-error-soft rounded-md px-3 py-2 break-words">
-      <div className="text-error">{head}</div>
-      {frames.length > 0 && (
-        <details className="mt-1">
-          <summary className="cursor-pointer text-faint text-[11px] select-none">
-            {frames.length} stack frames
-          </summary>
-          <pre className="mt-1 whitespace-pre-wrap text-muted text-[11px] leading-relaxed">
-            {frames.join("\n")}
-          </pre>
-        </details>
-      )}
+    <div className="min-w-0">
+      <dt className="text-2xs font-medium uppercase tracking-wider text-faint">{k}</dt>
+      <dd className="mt-0.5 text-sm font-medium tabular">{v}</dd>
     </div>
   );
 }
