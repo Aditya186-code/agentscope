@@ -48,7 +48,7 @@ Packages export TS source (`"exports": "./src/index.ts"`, no build step). Import
 
 ## Other
 
-- OTLP Claude dialects (`claude_code.*`, `anthropic.*`) live in `apps/ingest/src/otlp/map.ts` (Claude Code: user = `user.email`, root tag `repo:<owner/name>` via `repoTags`); user docs `docs/guide/claude.md`. Demo data: `pnpm demo:claude-code` (`scripts/demo-claude-code.mts`, OTLP JSON).
+- OTLP Claude dialects (`claude_code.*`, `anthropic.*`) live in `apps/ingest/src/otlp/map.ts` (Claude Code: user = `user.email`, root tag `repo:<owner/name>` via `repoTags`); user docs `docs/guide/claude.md`. Demo data: `pnpm demo:claude-code` (`scripts/demo-claude-code.mts`, OTLP JSON). Team view: `app/(app)/claude-code/` (page, `daily-bars.tsx`, `copy-block.tsx`), `lib/coding.ts`; store `getCodingUsage` (+ `codingUsage()` fold in `span-store.ts`).
 - End-user feedback: `POST /v1/feedback` (ingest, CORS, feedback/ingest keys) → `feedback` queue → worker `saveFeedback` (`packages/db/src/feedback.ts`); trace page `FeedbackChip`; review source `thumbs_down`; SDK `@agentscope/sdk/feedback`.
 - Retention / GDPR: `packages/db/src/retention.ts` (`purgeTraces`, `applyRetention`, derived-row cleanup), `SpanStore.deleteTraces` in both stores, worker hourly sweep, Settings → Privacy forms.
 - `docs/guide/tutorial.md` ↔ `e2e/tests/tutorial.spec.ts` (same steps; mock agent + `examples/support-agent/evals/refunds.jsonl`; change them together).

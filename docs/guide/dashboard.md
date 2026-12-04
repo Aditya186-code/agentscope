@@ -157,6 +157,10 @@ The list shows open / resolved / ignored issues: title, kind (red for failures, 
 
 Every skill, sub-agent, MCP server and tool your agents called, with calls, failure rate, last error, p50 · p95, sub-agent cost and a 14-day trend. You can filter by kind and by window (24h / 7d / 30d). A row opens its runs, and the failure rate opens only the runs where it failed. Home shows the top five failing ones. Details and how calls are grouped: [Tools, skills & MCP](tools.md).
 
+### Claude Code (`/claude-code`)
+
+Your team's Claude Code usage: spend, prompts, developers, failed tool calls and permission waits against the previous window, spend per day, per-developer and per-repo tables, skills / sub-agents / MCP servers, and spend by model. Setup and the variables it needs: [Claude Code team view](claude.md#team-view-claude-code).
+
 ### Trace detail (`/traces/[traceId]`)
 
 **Header:** the run's name and status (**N failed steps**, **Running** or **OK**), then labelled facts: duration, steps, tokens, cost, user, session (links to the conversation) and the trace ID with a copy button. **Why did this fail?** is the main button when something failed (**Explain this run** otherwise). Below: detected issues, online scores, user feedback and, on replays, **Compare with original →**.

@@ -4,10 +4,14 @@ import { mergeEvents } from "../merge.ts";
 import type { SpanInsert, SpanRow } from "../schema.ts";
 import {
   type BreakdownRow,
+  CLAUDE_CODE_ROOT,
+  type CodingOptions,
+  type CodingUsage,
   type ComponentDay,
   type ComponentOptions,
   type ComponentRow,
   type CostlyTrace,
+  codingUsage,
   type DeleteFilter,
   decodeCursor,
   EVAL_TAG,
@@ -163,48 +167,42 @@ const byStart = (a: SpanSummary, b: SpanSummary) =>
   (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
- * One row per component span matching `cond` (on its start row): span_id, tid, comp, err,
+ * One row per component span matching `cond`: span_id, tid, comp, err,
  * em, st, dur. Claude Code records a tool's outcome and run time on a child
  * `claude_code.tool.execution` span (the tool span also covers the permission prompt), so
  * that child's failure, error and duration win when it exists. `execCond` bounds the
- * children scanned (e.g. the same time window).
+ * children scanned (e.g. the same time window). FINAL merges each span's start + end rows
+ * at read time (3x faster here than a second GROUP BY span_id pass).
  */
 const componentSpans = (cond: string, execCond: string) => `
   SELECT c.span_id AS span_id, c.tid AS tid, c.comp AS comp, greatest(c.err, x.xerr) AS err,
     if(c.err = 0 AND x.xerr = 1, x.xem, c.em) AS em, c.st AS st,
     if(x.has = 1, x.xdur, c.dur) AS dur
   FROM (
-    SELECT span_id, any(trace_id) AS tid, anyLast(component) AS comp,
-      max(toUInt8(ifNull(status = 'error', 0))) AS err,
-      ifNull(anyLast(error_message), 'error') AS em, min(start_time) AS st,
-      dateDiff('millisecond', min(start_time), max(end_time)) AS dur
-    FROM spans
-    WHERE project_id = {projectId:String} AND span_id IN (
-      SELECT span_id FROM spans WHERE project_id = {projectId:String}
-        AND component IS NOT NULL AND ${cond})
-    GROUP BY span_id
+    SELECT span_id, trace_id AS tid, component AS comp,
+      toUInt8(ifNull(status = 'error', 0)) AS err, ifNull(error_message, 'error') AS em,
+      start_time AS st, dateDiff('millisecond', start_time, end_time) AS dur
+    FROM spans FINAL
+    WHERE project_id = {projectId:String} AND component IS NOT NULL AND ${cond}
   ) AS c
   LEFT JOIN (
-    SELECT pid, toUInt8(1) AS has, max(e) AS xerr, anyIf(em, e = 1) AS xem, sum(d) AS xdur
+    SELECT parent_id AS pid, toUInt8(1) AS has, max(e) AS xerr, anyIf(em, e = 1) AS xem,
+      sum(d) AS xdur
     FROM (
-      SELECT span_id, anyLast(parent_id) AS pid, max(toUInt8(ifNull(status = 'error', 0))) AS e,
-        ifNull(anyLast(error_message), 'error') AS em,
-        dateDiff('millisecond', min(start_time), max(end_time)) AS d
-      FROM spans
-      WHERE project_id = {projectId:String} AND span_id IN (
-        SELECT span_id FROM spans WHERE project_id = {projectId:String}
-          AND name = 'claude_code.tool.execution' AND ${execCond})
-      GROUP BY span_id
-    ) WHERE pid IS NOT NULL GROUP BY pid
-  ) AS x ON x.pid = c.span_id
-  WHERE c.comp IS NOT NULL`;
+      SELECT parent_id, toUInt8(ifNull(status = 'error', 0)) AS e,
+        ifNull(error_message, 'error') AS em, dateDiff('millisecond', start_time, end_time) AS d
+      FROM spans FINAL
+      WHERE project_id = {projectId:String} AND name = 'claude_code.tool.execution'
+        AND parent_id IS NOT NULL AND ${execCond}
+    ) GROUP BY pid
+  ) AS x ON x.pid = c.span_id`;
 
 /** Per-trace rollup from `traces` (one GROUP BY: parts may not be merged yet). */
 const TRACE_ROLLUP = `
   SELECT trace_id,
     anyLast(root_span_id) AS root_span_id, anyLast(name) AS name,
     anyLast(input_preview) AS input_preview, min(start_time) AS start_time,
-    max(end_time) AS end_time, anyLast(user_id) AS user_id,
+    max(end_time) AS end_time, anyLast(user_id) AS user_id, anyLast(session_id) AS session_id,
     groupUniqArrayArray(tags) AS tags, groupUniqArrayArray(models) AS models,
     max(has_error) AS has_error, uniqExactMerge(span_ids) AS span_count,
     sum(total_tokens) AS total_tokens, sum(cost_usd) AS cost_usd
@@ -749,15 +747,29 @@ export class ClickHouseSpanStore implements SpanStore {
     return { q, params };
   }
 
+  /**
+   * Trace ids of root runs in the window matching env / root name, read straight off the
+   * root rows of `traces` (no rollup), so it is cheap to use as an IN (...) prefilter.
+   */
+  private rootIds(opts: RangeOptions & { rootName?: string }) {
+    const named = opts.rootName ? " AND name = {rootName:String}" : "";
+    return {
+      q: `SELECT trace_id FROM traces WHERE project_id = {projectId:String}
+        AND root_span_id IS NOT NULL AND start_time >= {since:DateTime64(3)}
+        AND start_time < {until:DateTime64(3)} AND ${envCh(opts.env, "tags")}${named}`,
+      params: {
+        since: toCh(opts.since),
+        until: toCh(opts.until ?? FAR_FUTURE),
+        rootName: opts.rootName ?? "",
+      },
+    };
+  }
+
   /** Restricts span queries to runs in the window that match env / root name (if set). */
   private runFilter(opts: ComponentOptions, col: string) {
     if (!opts.env && !opts.rootName) return { cond: "", params: {} };
-    const { q, params } = this.runs(opts);
-    const named = opts.rootName ? " AND name = {rootName:String}" : "";
-    return {
-      cond: `AND ${col} IN (SELECT trace_id FROM (${q}${named}))`,
-      params: { ...params, rootName: opts.rootName ?? "" },
-    };
+    const { q, params } = this.rootIds(opts);
+    return { cond: `AND ${col} IN (${q})`, params };
   }
 
   async getComponents(projectId: string, opts: ComponentOptions): Promise<ComponentRow[]> {
@@ -776,14 +788,13 @@ export class ClickHouseSpanStore implements SpanStore {
             window,
           )}) AS c
           LEFT JOIN (
-            SELECT pid, sum(cost) AS kc FROM (
-              SELECT span_id, anyLast(parent_id) AS pid, ifNull(anyLast(cost_usd), 0) AS cost
-              FROM spans
-              WHERE project_id = {projectId:String} AND span_id IN (
-                SELECT span_id FROM spans WHERE project_id = {projectId:String}
-                  AND type = 'llm' AND ${window})
-              GROUP BY span_id
-            ) WHERE cost > 0 AND pid IS NOT NULL GROUP BY pid
+            SELECT parent_id AS pid, sum(ifNull(cost_usd, 0)) AS kc
+            FROM spans FINAL
+            WHERE project_id = {projectId:String} AND type = 'llm' AND ${window}
+              AND parent_id IS NOT NULL AND trace_id IN (
+                SELECT trace_id FROM spans WHERE project_id = {projectId:String}
+                  AND startsWith(component, 'agent:') AND ${window})
+            GROUP BY pid
           ) AS k ON k.pid = c.span_id
           WHERE 1 ${runs.cond}
           GROUP BY comp ORDER BY errors DESC, n DESC, comp LIMIT {limit:UInt32}`,
@@ -828,6 +839,57 @@ export class ClickHouseSpanStore implements SpanStore {
         lastErrorTraceId: errors > 0 ? r.last_error_trace || null : null,
       };
     });
+  }
+
+  async getCodingUsage(projectId: string, opts: CodingOptions): Promise<CodingUsage> {
+    const ids = this.rootIds({ ...opts, rootName: opts.rootName ?? CLAUDE_CODE_ROOT });
+    const query_params = { projectId, ...ids.params };
+    const json = <T>(query: string) =>
+      this.ch.query({ query, query_params, format: "JSONEachRow" }).then((r) => r.json<T>());
+    type G = Parameters<typeof codingUsage>[0][number];
+    type S = Parameters<typeof codingUsage>[1][number];
+    // grouping(u, repo, day): a bit is 1 when that column is aggregated away (first = MSB).
+    const [groups, spanRows] = await Promise.all([
+      json<G & { gid: number }>(`
+        SELECT grouping(u, repo, day) AS gid,
+          multiIf(gid = 3, 'user', gid = 5, 'repo', gid = 6, 'day', 'all') AS g,
+          multiIf(gid = 3, u, gid = 5, repo, gid = 6, day, '') AS k,
+          count() AS prompts, uniqExact(session_id) AS sessions, uniqExact(u) AS devs,
+          sum(cost_usd) AS cost, sum(total_tokens) AS tokens, countIf(has_error = 1) AS failed,
+          max(start_time) AS last_at
+        FROM (
+          SELECT session_id, ifNull(user_id, '(unknown)') AS u,
+            substring(arrayFirst(x -> startsWith(x, 'repo:'), tags), 6) AS repo,
+            formatDateTime(toDate(start_time), '%Y-%m-%d') AS day,
+            start_time, cost_usd, total_tokens, has_error
+          FROM (
+            SELECT trace_id, anyLast(session_id) AS session_id, anyLast(user_id) AS user_id,
+              groupUniqArrayArray(tags) AS tags, min(start_time) AS start_time,
+              max(has_error) AS has_error, sum(total_tokens) AS total_tokens,
+              sum(cost_usd) AS cost_usd
+            FROM traces
+            WHERE project_id = {projectId:String} AND trace_id IN (${ids.q})
+            GROUP BY trace_id
+          )
+        )
+        GROUP BY GROUPING SETS ((), (u), (repo), (day))
+        HAVING NOT (gid = 5 AND repo = '')`),
+      json<S>(`
+        SELECT kind AS g, k, count() AS n,
+          sum(if(kind = 'wait', toFloat64(ifNull(dur, 0)), toFloat64(c))) AS v, countIf(dec = 'reject') AS x
+        FROM (
+          SELECT multiIf(type = 'llm' AND model IS NOT NULL, 'model',
+              name = 'claude_code.tool.blocked_on_user', 'wait', '') AS kind,
+            if(kind = 'model', assumeNotNull(model), '') AS k, ifNull(cost_usd, 0) AS c,
+            dateDiff('millisecond', start_time, end_time) AS dur,
+            if(kind = 'wait', JSONExtractString(ifNull(attributes, '{}'), 'decision'), '') AS dec
+          FROM spans FINAL
+          WHERE project_id = {projectId:String} AND trace_id IN (${ids.q})
+        )
+        WHERE kind != ''
+        GROUP BY kind, k`),
+    ]);
+    return codingUsage(groups, spanRows, (v) => fromCh(typeof v === "string" ? v : null));
   }
 
   async getComponentDays(

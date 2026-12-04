@@ -3,6 +3,7 @@
  *
  *   pnpm bench:read                 # 1M spans (≈ 100k traces) into a throwaway project
  *   SPANS=200000 pnpm bench:read
+ *   BENCH_KEEP=1 pnpm bench:read    # keep the data to try queries by hand
  *
  * Writes straight through the active SpanStore (ClickHouse when CLICKHOUSE_URL
  * is set), times the queries each dashboard page makes, then deletes the data.
@@ -170,6 +171,18 @@ try {
         bucketSeconds: 86_400,
       }),
     ),
+    await time("tools page 7d (components)", () =>
+      store.getComponents(projectId, { since: new Date(now - 7 * 86_400_000) }),
+    ),
+    await time("tools page trend (14 days)", () =>
+      store.getComponentDays(projectId, ["tool:tool"], { since: new Date(now - 14 * 86_400_000) }),
+    ),
+    await time("Claude Code page 7d (one agent's runs)", () =>
+      store.getCodingUsage(projectId, {
+        since: new Date(now - 7 * 86_400_000),
+        rootName: NAMES[0] as string,
+      }),
+    ),
     await time("trace detail (10 spans)", () =>
       store.getTraceSpans(projectId, `bt-${traces >> 1}`),
     ),
@@ -178,7 +191,9 @@ try {
   console.log(pass ? "\n  ✓ every query < 200 ms" : "\n  ✗ some queries over 200 ms");
   process.exitCode = pass ? 0 : 1;
 } finally {
-  if (kind === "clickhouse") {
+  if (process.env.BENCH_KEEP) {
+    console.log(`  kept the data: project ${projectId} (delete it yourself)`);
+  } else if (kind === "clickhouse") {
     const ch = createClickHouse(process.env.CLICKHOUSE_URL as string);
     for (const table of ["spans", "traces"])
       await ch.command({
@@ -187,6 +202,6 @@ try {
       });
     await ch.close();
   }
-  await cleanupPg?.();
+  if (!process.env.BENCH_KEEP) await cleanupPg?.();
   await client.end();
 }

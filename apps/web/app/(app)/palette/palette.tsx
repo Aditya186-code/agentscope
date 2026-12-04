@@ -69,6 +69,13 @@ export function Palette({
         run: go("/tools"),
       },
       {
+        id: "go-claude-code",
+        group: "Go to",
+        title: "Claude Code",
+        keywords: "team developers repos spend usage agent sdk permission",
+        run: go("/claude-code"),
+      },
+      {
         id: "go-review",
         group: "Go to",
         title: "Review queue",

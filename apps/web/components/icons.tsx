@@ -65,6 +65,11 @@ export const IconTools = (p: P) => (
     <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z" />
   </svg>
 );
+export const IconTerminal = (p: P) => (
+  <svg aria-hidden="true" {...base(p)}>
+    <path d="M4 17l6-5-6-5M12 19h8" />
+  </svg>
+);
 export const IconDocs = (p: P) => (
   <svg aria-hidden="true" {...base(p)}>
     <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />
