@@ -503,6 +503,44 @@ describe("OTLP dialects", () => {
     expect(starts[4]?.input).toBeUndefined(); // redacted prompts aren't stored
   });
 
+  it("Claude Code: the developer's email is the user, the repo becomes a tag on the run", () => {
+    const r = req(
+      span("a", "claude_code.interaction", [kv("user.id", "anon-1"), kv("session.id", "s")]),
+      span("b", "claude_code.tool", [kv("tool_name", "mcp__github__create_issue")], "a"),
+    );
+    const withResource = {
+      resourceSpans: [
+        {
+          resource: {
+            attributes: [
+              kv("service.name", "claude-code"),
+              kv("user.email", "dev@acme.test"),
+              kv("vcs.owner.name", "acme"),
+              kv("vcs.repository.name", "billing"),
+            ],
+          },
+          scopeSpans: r.resourceSpans[0]?.scopeSpans,
+        },
+      ],
+    };
+    const { starts } = mapped(withResource as ReturnType<typeof req>);
+    expect(starts[0]).toMatchObject({ userId: "dev@acme.test", tags: ["repo:acme/billing"] });
+    expect(starts[1]).toMatchObject({ name: "mcp__github__create_issue", tags: [] });
+
+    // Span attribute wins; no email → the anonymous id; repo from the remote URL.
+    const plain = mapped(
+      req(
+        span("c", "claude_code.interaction", [
+          kv("user.id", "anon-2"),
+          kv("vcs.repository.url.full", "git@github.com:acme/web.git"),
+        ]),
+        span("d", "claude_code.interaction", [kv("user.email", "x@y.z"), kv("repo", "mono")]),
+      ),
+    );
+    expect(plain.starts[0]).toMatchObject({ userId: "anon-2", tags: ["repo:acme/web"] });
+    expect(plain.starts[1]).toMatchObject({ userId: "x@y.z", tags: ["repo:mono"] });
+  });
+
   it("Claude Platform: CLIENT + SERVER messages.create counted once, cache inside input, tools", () => {
     const usage = [
       kv("gen_ai.operation.name", "chat"),

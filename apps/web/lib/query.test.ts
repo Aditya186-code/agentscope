@@ -29,6 +29,18 @@ describe("parseQuery", () => {
     });
   });
 
+  it("turns skill:/mcp:/subagent:/tool: into a component filter", () => {
+    expect(parseQuery("skill:pdf")).toEqual({ component: "skill:pdf" });
+    expect(parseQuery('mcp:github status:error subagent:"code reviewer"')).toEqual({
+      component: "agent:code reviewer",
+      status: "error",
+    });
+    expect(parseQuery("uses:tool:Bash")).toEqual({ component: "tool:Bash" });
+    expect(parseQuery("component:nope:x tool:")).toEqual({});
+    expect(toQuery({ component: "agent:code reviewer" })).toBe('subagent:"code reviewer"');
+    expect(parseQuery(toQuery({ component: "mcp:my_db" }))).toEqual({ component: "mcp:my_db" });
+  });
+
   it("drops half-typed or invalid keys instead of searching for them", () => {
     expect(parseQuery("status:err model: cost>abc range:2y")).toEqual({});
     expect(parseQuery("name>x")).toEqual({});

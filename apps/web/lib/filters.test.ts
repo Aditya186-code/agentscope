@@ -40,6 +40,11 @@ describe("parseFilters", () => {
     });
   });
 
+  it("accepts a component filter only in kind:name form", () => {
+    expect(parseFilters({ component: "mcp:github" }).db.component).toBe("mcp:github");
+    expect(parseFilters({ component: "github" }).db.component).toBeUndefined();
+  });
+
   it("drops invalid values instead of failing", () => {
     const { url, db } = parseFilters(
       { status: "maybe", range: "1y", cost: "-1", dur: "abc", q: "   " },

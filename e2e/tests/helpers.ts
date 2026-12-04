@@ -16,7 +16,8 @@ export async function signUp(page: Page, name = "E2E Tester") {
 }
 
 export async function createKey(page: Page, name = "e2e") {
-  await page.goto("/settings");
+  // The keys panel is lazy: let it hydrate before typing, or the input can be reset.
+  await page.goto("/settings", { waitUntil: "networkidle" });
   await page.fill("#key-name", name);
   await page.getByRole("button", { name: "Create key" }).click();
   const key = (await page.locator('code[title="API key"]').textContent())?.trim() ?? "";

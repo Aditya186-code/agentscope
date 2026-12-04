@@ -224,6 +224,7 @@ const HINTS: [string, string][] = [
   ["agent:", "Runs of one agent"],
   ["user:", "One end user"],
   ["tag:", "Runs with a tag"],
+  ["skill:", "Used a skill (also mcp:, tool:, subagent:)"],
   ["cost>0.05", "Cost at least $0.05"],
   ["dur>10", "Took at least 10 s"],
   ["last:1h", "15m, 1h, 24h, 7d, 30d"],

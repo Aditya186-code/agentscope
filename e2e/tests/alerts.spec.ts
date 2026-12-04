@@ -23,7 +23,7 @@ test("alerts: webhook test message + score-drop alert from two experiments", asy
     const key = await createKey(page);
 
     // Score-drop rule → webhook; then "Send test".
-    await page.goto("/settings?tab=alerts");
+    await page.goto("/settings?tab=alerts", { waitUntil: "networkidle" }); // panels are lazy: let them hydrate before typing
     await page.locator("#alert-metric").selectOption("score_drop");
     await page.locator("#alert-threshold").fill("5");
     await page.locator("#alert-channel").selectOption("webhook");
@@ -62,7 +62,7 @@ test("alerts: webhook test message + score-drop alert from two experiments", asy
     expect(hits.find((h) => h.kind === "fired")?.text).toContain("eval score drop is 50 pts");
 
     // Cost spike takes a multiplier; the daily digest needs no threshold.
-    await page.goto("/settings?tab=alerts");
+    await page.goto("/settings?tab=alerts", { waitUntil: "networkidle" }); // panels are lazy: let them hydrate before typing
     await page.getByRole("button", { name: "+ Add alert" }).click();
     await page.locator("#alert-metric").selectOption("cost_spike");
     await expect(page.locator("#alert-threshold")).toHaveValue("3");

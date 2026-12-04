@@ -261,6 +261,9 @@ setInterval(async () => {
       (await store.getOverview(projectId, { since, until, bucketSeconds: 86_400 })).totals,
     projectName,
     openIssues: (projectId) => countOpenIssues(db, projectId),
+    // Production runs only: eval runs fail on purpose.
+    components: (projectId, since, until) =>
+      store.getComponents(projectId, { since, until, env: "prod" }),
     url: (rule) => alertUrl(rule),
     record: (rule, o) => recordAlert(db, rule, o),
     touch: (rule, v, now) => touchAlertRule(db, rule, v, now),

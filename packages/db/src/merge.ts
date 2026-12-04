@@ -1,5 +1,6 @@
 import { calculateCost, type ModelPrice } from "@agentscope/pricing";
 import type { IngestEvent } from "@agentscope/schema";
+import { componentOf } from "./components.ts";
 import { PROMPT_VERSION_ATTR, promptVersion } from "./prompt-version.ts";
 import type { SpanInsert } from "./schema.ts";
 
@@ -50,6 +51,7 @@ export function mergeEvents(
           userId: e.userId,
           tags: e.tags,
           attributes: withPromptVersion(e.type, e.input, e.attributes),
+          component: componentOf(e) ?? undefined,
         }),
       );
     } else {

@@ -14,6 +14,7 @@ import {
   Segmented,
   Stat,
 } from "@/components/ui";
+import { fmtRate, KINDS, splitComponent } from "@/lib/components";
 import { getEnv, toStoreEnv } from "@/lib/env";
 import { tracesHref, type UrlFilters } from "@/lib/filters";
 import { fmtAgo, fmtCost, fmtDuration, fmtTokens } from "@/lib/format";
@@ -51,14 +52,16 @@ export default async function HomePage({
   const e = toStoreEnv(env);
   const range = { since: w.since, until: w.until, env: e };
 
-  const [cur, before, agents, models, costly, openIssues] = await Promise.all([
+  const [cur, before, agents, models, costly, openIssues, components] = await Promise.all([
     store.getOverview(pid, { ...range, bucketSeconds: w.bucketSeconds }),
     store.getOverview(pid, { ...prev, env: e, bucketSeconds: w.bucketSeconds }),
     store.getBreakdown(pid, { ...range, by: "agent", limit: 6 }),
     store.getBreakdown(pid, { ...range, by: "model", limit: 6 }),
     store.topTracesByCost(pid, { ...range, limit: 5 }),
     listIssues(db, pid, { status: "open", limit: 5 }),
+    store.getComponents(pid, { ...range, limit: 50 }),
   ]);
+  const failingTools = components.filter((c) => c.errors > 0).slice(0, 5);
   const { totals, buckets } = cur;
   const p = before.totals;
   const times = buckets.map((b) => b.t.getTime());
@@ -341,42 +344,94 @@ export default async function HomePage({
               </Panel>
             </div>
 
-            {costly.length > 0 && (
-              <Panel
-                title="Most expensive runs"
-                actions={
-                  <Link href={runs({ cost: "0.05" })} className="text-xs text-muted hover:text-fg">
-                    All runs over $0.05 →
-                  </Link>
-                }
-                bodyClassName=""
-              >
-                <ul className="divide-y divide-line">
-                  {costly.map((t) => (
-                    <li key={t.traceId}>
-                      <Link
-                        href={`/traces/${t.traceId}`}
-                        className="flex items-center gap-3 px-4 py-2 hover:bg-raised/60 text-sm"
-                      >
-                        <span
-                          className={`size-2 rounded-full shrink-0 ${t.hasError ? "bg-error" : "bg-ok"}`}
-                          aria-hidden
-                        />
-                        <span className="sr-only">{t.hasError ? "Failed" : "OK"}</span>
-                        <span className="truncate flex-1">{t.name ?? "(unnamed)"}</span>
-                        <span className="text-xs text-faint tabular">{fmtAgo(t.startTime)}</span>
-                        <span className="text-xs text-muted tabular w-16 text-right">
-                          {t.durationMs == null ? "—" : fmtDuration(t.durationMs)}
-                        </span>
-                        <span className="tabular font-medium w-16 text-right">
-                          {fmtCost(t.costUsd)}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </Panel>
-            )}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {components.length > 0 && (
+                <Panel
+                  title="Failing tools & skills"
+                  actions={
+                    <Link href="/tools" className="text-xs text-muted hover:text-fg">
+                      All tools →
+                    </Link>
+                  }
+                  bodyClassName=""
+                >
+                  {failingTools.length === 0 ? (
+                    <p className="p-4 text-muted">
+                      No tool, skill or MCP call failed in this window.
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-line" data-testid="failing-tools">
+                      {failingTools.map((c) => {
+                        const { kind, name } = splitComponent(c.component);
+                        return (
+                          <li key={c.component}>
+                            <Link
+                              href={runs({ component: c.component, status: "error" })}
+                              className="flex items-center gap-3 px-4 py-2 hover:bg-raised/60 text-sm"
+                            >
+                              <Badge>{kind ? KINDS[kind].label : "Other"}</Badge>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-mono">{name}</span>
+                                {c.lastError && (
+                                  <span className="block truncate text-xs text-faint">
+                                    {c.lastError.split("\n")[0]}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="text-xs text-muted tabular shrink-0">
+                                {c.errors}/{c.calls}
+                              </span>
+                              <span className="tabular font-medium w-12 text-right text-error">
+                                {fmtRate(c.errors, c.calls)}
+                              </span>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </Panel>
+              )}
+              {costly.length > 0 && (
+                <Panel
+                  title="Most expensive runs"
+                  actions={
+                    <Link
+                      href={runs({ cost: "0.05" })}
+                      className="text-xs text-muted hover:text-fg"
+                    >
+                      All runs over $0.05 →
+                    </Link>
+                  }
+                  bodyClassName=""
+                >
+                  <ul className="divide-y divide-line">
+                    {costly.map((t) => (
+                      <li key={t.traceId}>
+                        <Link
+                          href={`/traces/${t.traceId}`}
+                          className="flex items-center gap-3 px-4 py-2 hover:bg-raised/60 text-sm"
+                        >
+                          <span
+                            className={`size-2 rounded-full shrink-0 ${t.hasError ? "bg-error" : "bg-ok"}`}
+                            aria-hidden
+                          />
+                          <span className="sr-only">{t.hasError ? "Failed" : "OK"}</span>
+                          <span className="truncate flex-1">{t.name ?? "(unnamed)"}</span>
+                          <span className="text-xs text-faint tabular">{fmtAgo(t.startTime)}</span>
+                          <span className="text-xs text-muted tabular w-16 text-right">
+                            {t.durationMs == null ? "—" : fmtDuration(t.durationMs)}
+                          </span>
+                          <span className="tabular font-medium w-16 text-right">
+                            {fmtCost(t.costUsd)}
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              )}
+            </div>
           </>
         )}
 

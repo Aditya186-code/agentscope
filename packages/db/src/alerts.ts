@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "./client.ts";
 import { decryptSecret, encryptionKey, encryptSecret, validateBaseUrl } from "./provider-keys.ts";
 import { alertEvents, alertRules } from "./schema.ts";
-import type { OverviewPoint } from "./span-store.ts";
+import type { ComponentRow, OverviewPoint } from "./span-store.ts";
 
 export type AlertMetric = (typeof alertRules.$inferSelect)["metric"];
 export type AlertRule = typeof alertRules.$inferSelect;
@@ -13,6 +13,7 @@ export const ALERT_METRICS: Record<AlertMetric, { label: string; unit: string }>
   p95_ms: { label: "p95 duration", unit: "ms" },
   traces: { label: "Trace volume", unit: "traces" },
   cost_spike: { label: "Cost per trace spike", unit: "× normal" },
+  tool_failures: { label: "Tool / skill failure rate", unit: "%" },
   score_drop: { label: "Eval score drop", unit: "pts" },
   new_issue: { label: "New or regressed agent issue", unit: "" },
   daily_digest: { label: "Daily digest", unit: "" },
@@ -155,11 +156,37 @@ export function alertMetricValue(
       const normal = baseline.costUsd / baseline.traces;
       return normal > 0 ? t.costUsd / t.traces / normal : null;
     }
+    case "tool_failures": // per component: see worstComponent
     case "score_drop":
     case "new_issue":
     case "daily_digest":
       return null; // event rules: evaluated when an experiment is saved / an issue is found
   }
+}
+
+/**
+ * tool_failures: the component (skill / sub-agent / MCP server / tool) with the highest
+ * failure rate among those called at least `minCalls` times; null if none qualifies.
+ */
+export function worstComponent(
+  rows: ComponentRow[],
+  minCalls: number,
+): { row: ComponentRow; rate: number } | null {
+  let best: { row: ComponentRow; rate: number } | null = null;
+  for (const row of rows) {
+    if (row.calls < Math.max(minCalls, 1)) continue;
+    const rate = row.errors / row.calls;
+    if (!best || rate > best.rate || (rate === best.rate && row.calls > best.row.calls))
+      best = { row, rate };
+  }
+  return best;
+}
+
+/** One line for the alert: which component, how often, and its last error. */
+export function componentDetail(w: { row: ComponentRow; rate: number }): string {
+  const { row } = w;
+  const err = row.lastError ? ` Last error: ${row.lastError.split("\n")[0]?.slice(0, 200)}` : "";
+  return `${row.component} failed ${row.errors} of ${row.calls} calls.${err}`;
 }
 
 export type AlertDecision = "fire" | "resolve" | "none";
@@ -182,6 +209,7 @@ export function formatAlertValue(metric: AlertMetric, v: number | null): string 
   if (v === null) return "—";
   switch (metric) {
     case "error_rate":
+    case "tool_failures":
       return `${(v * 100).toFixed(1)}%`;
     case "score_drop":
       return `${Math.round(v * 100)} pts`;

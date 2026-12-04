@@ -9,7 +9,7 @@ test("end-user feedback from a browser lands on the trace and feeds the review q
   const traceId = await sendTrace(ingestKey, { name: "feedback-agent" });
 
   // A feedback key (public, for the customer's frontend).
-  await page.goto("/settings");
+  await page.goto("/settings", { waitUntil: "networkidle" }); // panels are lazy: let them hydrate before typing
   await page.fill("#key-name", "web app");
   await page.locator("#key-scope").selectOption("feedback");
   await page.getByRole("button", { name: "Create key" }).click();

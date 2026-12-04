@@ -33,6 +33,13 @@ const METRICS = {
     def: 3,
     window: true,
   },
+  tool_failures: {
+    label: "A tool, skill or MCP server fails more than",
+    unit: "% of calls",
+    scale: 0.01,
+    def: 20,
+    window: true,
+  },
   score_drop: {
     label: "Eval score drops by more than",
     unit: "pts",

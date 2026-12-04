@@ -22,6 +22,8 @@ export interface UrlFilters {
   session?: string;
   /** Prompt version (from the Prompts page). */
   prompt?: string;
+  /** Skill / sub-agent / MCP server / tool used, `kind:name` (from the Tools page). */
+  component?: string;
   range?: RangeKey;
   /** USD, e.g. "0.05" */
   cost?: string;
@@ -41,12 +43,16 @@ export const FILTER_KEYS = [
   "user",
   "session",
   "prompt",
+  "component",
   "range",
   "cost",
   "dur",
   "from",
   "to",
 ] as const;
+
+/** `kind:name` as stored by `componentOf` (packages/db/src/components.ts). */
+export const COMPONENT_RE = /^(skill|agent|mcp|tool):./;
 
 type Params = Record<string, string | string[] | undefined>;
 
@@ -82,6 +88,8 @@ export function parseFilters(
   if (session) url.session = db.sessionId = session;
   const prompt = str(params.prompt);
   if (prompt) url.prompt = db.promptVersion = prompt;
+  const component = str(params.component);
+  if (component && COMPONENT_RE.test(component)) url.component = db.component = component;
   const range = str(params.range);
   if (range && range in RANGES) {
     url.range = range as RangeKey;

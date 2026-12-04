@@ -62,6 +62,13 @@ export function Palette({
         run: go("/issues"),
       },
       {
+        id: "go-tools",
+        group: "Go to",
+        title: "Tools & skills",
+        keywords: "skills sub-agents subagents mcp servers tools failing components",
+        run: go("/tools"),
+      },
+      {
         id: "go-review",
         group: "Go to",
         title: "Review queue",
