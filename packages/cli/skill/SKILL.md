@@ -1,6 +1,6 @@
 ---
 name: agentscope
-description: Debug and improve an AI agent using its AgentScope traces. Use when the user asks what is broken in their agent, why a run failed, why a run was slow or expensive, or wants to fix a prompt or tool from real runs. Needs the `agentscope` MCP server (tools list_issues, get_issue, list_traces, get_trace, get_span, list_sessions).
+description: Debug and improve an AI agent using its AgentScope traces. Use when the user asks what is broken in their agent, why a run failed, why a run was slow or expensive, wants to fix a prompt or tool from real runs, or says "apply AgentScope fix <id>". Needs the `agentscope` MCP server (tools list_issues, get_issue, list_traces, get_trace, get_span, list_sessions, list_fixes, get_fix).
 ---
 
 # Debugging an agent with AgentScope
@@ -24,6 +24,16 @@ claude mcp add agentscope -e AGENTSCOPE_API_KEY=as_live_... -e AGENTSCOPE_URL=ht
 4. **Check it's not a one-off.** Open 2–3 more traces from the same issue and confirm they fail the same way.
 5. **Fix the code or prompt** in the user's repo: the system prompt, the tool's error handling, the tool schema, `max_tokens`, or a loop guard. Quote the trace id and span you based the fix on.
 6. **Verify.** If the project has an eval dataset, suggest `pnpm agentscope eval run --dataset <name> --entry <file> --baseline main --fail-on "score<-0.05"`. Otherwise ask the user to rerun the agent and check the issue stops getting new runs.
+
+## Applying a proven fix ("apply AgentScope fix <id>")
+
+A fix in AgentScope was already tested: the issue's failed runs were replayed with the change, and it fixed some and broke none. Your job is to put it in the code.
+
+1. `get_fix <id>`. It returns the issue, `systemPromptDiff`, `oldSystemPrompt` / `newSystemPrompt`, a `model` change, the `promptVersion` (if the prompt was versioned), the runs it fixed, and a `regressionDataset` with an eval command. No id given? `list_fixes` with `state: "proposed"` and ask which one.
+2. **Find where the prompt lives.** Search the repo for a distinctive line of `oldSystemPrompt` (a full sentence, not a common word). It may be a string literal, a template, a `.md`/`.txt` file or a prompt registry entry. If `promptVersion` is set and looks like a name (not 8 hex characters), the code sets it as the `prompt.version` attribute: search for it. For a model change, find where the agent sets its model.
+3. **Make the change** from `systemPromptDiff`: change only the lines it changes, keep the code's formatting (string concatenation, template variables). If the old prompt in the repo already differs from `oldSystemPrompt`, stop and show the user the difference.
+4. **Verify.** If `regressionDataset` is set, run its eval command with the agent's entry file (ask the user if you can't find it). Otherwise run the project's tests.
+5. **Open a PR** (branch, commit, push, PR) with the issue title, `fixed N/total, broke 0`, and links to two fixed runs (`<AGENTSCOPE_URL>/traces/<traceId>`). Then tell the user to mark the fix applied in the dashboard (`<AGENTSCOPE_URL>/issues/fixes`) with the PR link. That resolves the issue, so a new run reopens it, and the fix shows as verified after a day without runs.
 
 ## Issue kinds (the label in brackets in `list_issues`)
 

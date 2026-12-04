@@ -153,6 +153,13 @@ Every run is checked about 30 s after its last span arrives, and runs that go wr
 
 The list shows open / resolved / ignored issues: title, kind (red for failures, amber for "worked, but badly"), a **New** badge for issues first seen in the last 24 hours, the step it happens at, a 14-day bar sparkline, run count, agent, and first/last seen (`j`/`k`, `Enter`). An issue page explains the detector and shows runs per day. If "Why did this fail?" has already run on the latest run, its answer is shown as steps (what happened → likely culprit, linked to the step → suggested fix); otherwise one click asks for it. Recent runs are listed with status, input, user, duration and cost, and each opens at the failing step. **Resolve** an issue and it reopens as "regressed" if it happens again. The nav shows the open count, and a trace page shows the issues found in it. Add an alert with "An agent issue is new or regressed" to get each one in Slack.
 
+**Fix loop.** When "Why did this fail?" suggests a prompt or model change, the issue page shows **Test this fix on N runs**. It replays the issue's runs with that change, no retyping. If the replays fix at least one run and break none, the batch page shows **Ship this fix** with the prompt diff. Shipping does two things:
+
+- It saves the fixed runs as a regression dataset (`issue-<id>-regressions`: input → the fixed answer), so `agentscope eval run` in CI keeps the fix from regressing.
+- It records the fix, with a copyable `claude "apply AgentScope fix <id>"` that applies it in your repo through the MCP server and skill.
+
+**Mark applied** (with the PR link) resolves the issue. The fix then shows **Verified** after a day without new runs, or **Still happening** if the issue comes back. All fixes are under Issues → **Fixes** (`/issues/fixes`).
+
 ### Tools & skills (`/tools`)
 
 Every skill, sub-agent, MCP server and tool your agents called, with calls, failure rate, last error, p50 · p95, sub-agent cost and a 14-day trend. You can filter by kind and by window (24h / 7d / 30d). A row opens its runs, and the failure rate opens only the runs where it failed. Home shows the top five failing ones. Details and how calls are grouped: [Tools, skills & MCP](tools.md).

@@ -1,12 +1,22 @@
-import { getReplayBatch, setReplayVerdict } from "@agentscope/db";
+import {
+  fixForBatch,
+  getIssue,
+  getReplayBatch,
+  proposeFix,
+  setReplayVerdict,
+} from "@agentscope/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { buttonClass } from "@/components/ui";
 import { tally, VERDICTS, type Verdict, verdictOf } from "@/lib/batch-replay";
 import { responseText } from "@/lib/compare";
 import { fmtAgo } from "@/lib/format";
+import { systemText } from "@/lib/prompts";
 import { db, store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
+import { shipFixAction } from "../../actions";
 import { AutoRefresh } from "../../auto-refresh";
+import { PromptDiff } from "../../issues/fixes";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +60,19 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
   );
   const counts = tally(rows.map((r) => r.verdict));
   const pending = rows.some((r) => r.verdict === "pending");
+  const n = (v: Verdict) => rows.filter((r) => r.verdict === v).length;
+  const issueId = batch.source.startsWith("issue:") ? batch.source.slice(6) : null;
+  const proposal = issueId
+    ? proposeFix({ fixed: n("fixed"), broke: n("broke"), pending: n("pending") })
+    : null;
+  const [issue, shipped, step] = await Promise.all([
+    issueId ? getIssue(db, pid, issueId) : null,
+    issueId ? fixForBatch(db, pid, batch.id) : null,
+    proposal?.ok && batch.items[0]
+      ? store.getSpan(pid, batch.items[0].originalTraceId, batch.items[0].spanId)
+      : null,
+  ]);
+  const rawModel = (step?.input as { model?: unknown } | undefined)?.model;
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -82,6 +105,70 @@ export default async function BatchPage({ params }: { params: Promise<{ id: stri
               </span>
             ))}
           </section>
+          {issue && proposal && !pending && (
+            <section
+              className="rounded-panel border border-line bg-surface"
+              aria-label="Ship this fix"
+              data-testid="ship-panel"
+            >
+              <div className="px-4 py-3 border-b border-line flex items-center gap-2 flex-wrap">
+                <h2 className="font-semibold">
+                  {shipped ? "Shipped as a fix" : proposal.ok ? "Ship this fix" : "Not a fix yet"}
+                </h2>
+                <span className="text-xs text-muted">
+                  for{" "}
+                  <Link href={`/issues/${issue.id}`} className="text-fg hover:text-accent">
+                    {issue.title}
+                  </Link>
+                </span>
+                {shipped ? (
+                  <Link
+                    href={`/issues/${issue.id}#fixes`}
+                    className={`${buttonClass("secondary", "sm")} ml-auto`}
+                  >
+                    Open the fix →
+                  </Link>
+                ) : (
+                  proposal.ok && (
+                    <form action={shipFixAction} className="ml-auto">
+                      <input type="hidden" name="batchId" value={batch.id} />
+                      <button type="submit" className={buttonClass("primary", "sm")}>
+                        Ship this fix
+                      </button>
+                    </form>
+                  )
+                )}
+              </div>
+              {proposal.ok ? (
+                <div className="px-4 py-3 flex flex-col gap-3 text-sm">
+                  <p>
+                    Fixed <span className="font-semibold text-ok tabular">{n("fixed")}</span> of{" "}
+                    {rows.length} runs and broke none.
+                    {!shipped &&
+                      " Shipping saves the fixed runs as a regression dataset (input → the fixed answer) and records the fix, with a command that applies it in your repo with Claude Code."}
+                  </p>
+                  <PromptDiff
+                    before={{
+                      system: systemText(step?.input),
+                      ...(typeof rawModel === "string" ? { model: rawModel } : {}),
+                    }}
+                    after={batch.edits}
+                  />
+                </div>
+              ) : (
+                <p className="px-4 py-3 text-sm text-muted">
+                  {proposal.reason} Edit the prompt and{" "}
+                  <Link
+                    href={`/replays/new?issue=${issue.id}`}
+                    className="text-accent hover:underline"
+                  >
+                    replay again
+                  </Link>
+                  .
+                </p>
+              )}
+            </section>
+          )}
           <details className="text-[12px] text-muted">
             <summary className="cursor-pointer">
               The edit{batch.edits.model ? ` (model ${batch.edits.model})` : ""}

@@ -25,6 +25,8 @@ Base URL: your dashboard (`http://localhost:3000` locally). Send `Authorization:
 | `GET /api/v1/traces/:traceId`               | the span tree (no payloads), detected issues, online scores                                                                                            |
 | `GET /api/v1/traces/:traceId/spans/:spanId` | one span with input/output (payloads over 20k chars are clipped; `?full=1` for all)                                                                    |
 | `GET /api/v1/sessions?days=7&limit=50`      | conversations                                                                                                                                          |
+| `GET /api/v1/fixes?issue=&state=`           | proven fixes (`proposed`, `applied`, `verified`, `recurring`, `dismissed`)                                                                             |
+| `GET /api/v1/fixes/:id`                     | one fix: the issue, system prompt diff + full old/new prompt, model change, prompt version, fixed runs, regression dataset                             |
 
 ```bash
 curl -H "Authorization: Bearer $AGENTSCOPE_READ_KEY" "http://localhost:3000/api/v1/traces?status=error&range=24h"
@@ -34,7 +36,7 @@ Errors: `401` (missing, wrong or ingest-scoped key), `404`, `500`, as `{"error":
 
 ## MCP server
 
-`agentscope mcp` is a stdio MCP server over the read API. Tools: `list_issues`, `get_issue`, `list_traces`, `get_trace` (a compact span tree with timings, models, costs and errors), `get_span`, `list_sessions`. It's read-only.
+`agentscope mcp` is a stdio MCP server over the read API. Tools: `list_issues`, `get_issue`, `list_traces`, `get_trace` (a compact span tree with timings, models, costs and errors), `get_span`, `list_sessions`, `list_fixes`, `get_fix`. It's read-only. With the Claude Code skill (`agentscope skill install`), `claude "apply AgentScope fix <id>"` finds the prompt in your repo, applies a proven fix, runs its regression dataset and opens a PR.
 
 Claude Code, from your AgentScope checkout:
 

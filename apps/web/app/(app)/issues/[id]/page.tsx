@@ -3,6 +3,7 @@ import {
   getIssue,
   ISSUE_KINDS,
   issueDailyCounts,
+  listFixes,
   listIssueTraces,
 } from "@agentscope/db";
 import Link from "next/link";
@@ -11,6 +12,8 @@ import { Badge, buttonClass, NONE } from "@/components/ui";
 import { fmtAgo, fmtCost, fmtDuration, previewInput } from "@/lib/format";
 import { db, store } from "@/lib/server";
 import { requireContext } from "@/lib/session";
+import { testSuggestedFixAction } from "../../actions";
+import { FixList } from "../fixes";
 import { IssueRowActions } from "../issue-actions";
 import { KIND_TONE, Trend } from "../parts";
 
@@ -25,7 +28,7 @@ type Why = {
   cause?: string;
   culpritSpanId?: string;
   confidence?: string;
-  fix?: { description?: string };
+  fix?: { description?: string; system?: string; model?: string };
 };
 
 export default async function IssuePage({ params }: { params: Promise<{ id: string }> }) {
@@ -34,10 +37,11 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   // One round trip: the per-issue queries run alongside the (project-scoped) lookup and
   // are discarded if the issue isn't in this project.
-  const [issue, seen, days] = await Promise.all([
+  const [issue, seen, days, fixes] = await Promise.all([
     getIssue(db, project.projectId, id),
     listIssueTraces(db, id, 50),
     issueDailyCounts(db, id, 14),
+    listFixes(db, project.projectId, { issueId: id }),
   ]);
   if (!issue) notFound();
   const latest = seen[0];
@@ -57,6 +61,8 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
   const kind = ISSUE_KINDS[issue.kind];
   const now = Date.now();
   const last14 = days.reduce((a, d) => a + d.n, 0);
+  const testable = Boolean(why?.fix?.system || why?.fix?.model);
+  const testN = Math.min(20, seen.length);
 
   return (
     <div className="flex-1 overflow-auto">
@@ -116,16 +122,29 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
                 </Link>
                 <Link
                   href={traceHref(latest.traceId, latest.spanId)}
-                  className={buttonClass(why ? "primary" : "secondary")}
+                  className={buttonClass(why && !testable ? "primary" : "secondary")}
                 >
                   Open the latest run at the failing step →
                 </Link>
+                {testable && (
+                  <form action={testSuggestedFixAction}>
+                    <input type="hidden" name="issueId" value={issue.id} />
+                    <input type="hidden" name="n" value={testN} />
+                    <button
+                      type="submit"
+                      className={buttonClass("primary")}
+                      title="Replay this issue's runs with the suggested fix and see which it fixes"
+                    >
+                      ↻ Test this fix on {testN} run{testN === 1 ? "" : "s"}
+                    </button>
+                  </form>
+                )}
                 <Link
                   href={`/replays/new?issue=${issue.id}`}
                   className={buttonClass("secondary")}
                   title="Replay this issue's runs with an edited prompt"
                 >
-                  ↻ Replay runs with a fix
+                  ↻ {testable ? "Edit the fix and replay" : "Replay runs with a fix"}
                 </Link>
               </span>
             </div>
@@ -152,6 +171,21 @@ export default async function IssuePage({ params }: { params: Promise<{ id: stri
                 it surfaced), why, and a fix you can replay on these runs.
               </p>
             )}
+          </section>
+        )}
+
+        {fixes.length > 0 && (
+          <section id="fixes" className="rounded-panel border border-line bg-surface scroll-mt-4">
+            <div className="px-4 py-3 border-b border-line flex items-center gap-2">
+              <h2 className="font-semibold">Fixes</h2>
+              <span className="text-xs text-muted">
+                proven on replays of this issue&apos;s runs
+              </span>
+              <Link href="/issues/fixes" className="ml-auto text-xs text-accent hover:underline">
+                All fixes →
+              </Link>
+            </div>
+            <FixList fixes={fixes} />
           </section>
         )}
 
