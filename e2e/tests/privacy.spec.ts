@@ -6,7 +6,7 @@ test("PII masking: with it on, emails and card numbers never reach storage", asy
   await signUp(page);
   const key = await createKey(page);
 
-  await page.goto("/settings");
+  await page.goto("/settings?tab=privacy");
   await expect(page.getByText("PII masking is off")).toBeVisible();
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByText("PII masking is on")).toBeVisible();
@@ -78,7 +78,7 @@ test("retention setting sticks; deleting a user's data erases only their traces"
     await expect(page.getByText("keep-me-run")).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout: 20_000, intervals: [1_000] });
 
-  await page.goto("/settings");
+  await page.goto("/settings?tab=privacy");
   await page.locator("#retention-days").selectOption("30");
   await page.getByRole("button", { name: "Save retention" }).click();
   await page.reload();

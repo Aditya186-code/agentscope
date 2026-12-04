@@ -138,6 +138,7 @@ test("batch replay: edit a prompt version, replay its runs, see fixed / changed 
   try {
     await signUp(page);
     const key = await createKey(page);
+    await page.goto("/settings?tab=provider");
     await page.fill("#provider-key", "sk-ant-e2e-fake-key");
     await page.fill("#provider-base-url", `http://localhost:${port}`);
     await page.getByRole("button", { name: "Save key" }).click();

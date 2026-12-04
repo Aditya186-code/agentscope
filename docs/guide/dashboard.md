@@ -208,6 +208,8 @@ List with item and experiment counts; create one by name. A dataset page shows i
 
 ### Settings (`/settings`)
 
+Split into tabs (`/settings?tab=`): **API keys** (default), **Model provider** (key and model prices), **Online scoring**, **Alerts**, **Privacy** and **Project**. Each tab loads only its own data and code. `⌘K` → "Settings: Alerts" (etc.) jumps straight to one.
+
 - **API keys:** create a key with a name. The full key is shown **once**, with a Copy button and a ready-to-paste snippet (env vars with the key and ingest URL filled in, plus SDK code). Only a SHA-256 hash is stored. The table lists each key's prefix, created and last-used times, and status. **Revoke…** asks for an inline confirmation; revoked keys stay listed in grey and stop working immediately.
 - **Model provider:** this project's Anthropic API key, used only for replays. Write-only: after saving you see `•••• last4`; **Replace** or **Remove** it. Stored AES-256-GCM encrypted (key from `AGENTSCOPE_ENCRYPTION_KEY`, else derived from `BETTER_AUTH_SECRET`). Optional base URL (https; `http://localhost` allowed outside production, which the e2e test uses for a fake API).
 - **Model prices:** USD per 1M tokens (input, output, cache read) for any model id, or to override the built-in prices. Models seen in this project with no price are listed (their spans show no cost). Applies to spans received about a minute after saving.

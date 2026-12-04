@@ -337,7 +337,8 @@ export function TraceView({
   }, [spans]);
 
   return (
-    <div className="flex-1 flex flex-col min-h-0">
+    // Phones: the page scrolls as a whole; desktop: header fixed, panes scroll.
+    <div className="flex-1 flex flex-col min-h-0 max-lg:overflow-y-auto">
       {/* Trace header */}
       <header className="border-b border-line bg-surface px-5 py-3 flex flex-col gap-3">
         <div className="flex items-center gap-3 min-w-0 flex-wrap">
@@ -473,8 +474,8 @@ export function TraceView({
         />
       )}
 
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
-        <div className="lg:flex-1 min-w-0 min-h-0 flex flex-col border-b lg:border-b-0 lg:border-r border-line max-h-[55vh] lg:max-h-none">
+      <div className="lg:flex-1 lg:min-h-0 flex flex-col lg:flex-row">
+        <div className="lg:flex-1 min-w-0 min-h-0 flex flex-col border-b lg:border-b-0 lg:border-r border-line h-[65vh] shrink-0 lg:h-auto lg:shrink">
           <div className="h-10 shrink-0 px-3 flex items-center gap-2 border-b border-line bg-surface">
             <div
               role="tablist"

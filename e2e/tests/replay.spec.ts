@@ -197,6 +197,7 @@ test("replay from an LLM step with an edited prompt, then compare", async ({ pag
     const key = await createKey(page);
 
     // Point this project's Anthropic key at the fake API.
+    await page.goto("/settings?tab=provider");
     await page.fill("#provider-key", "sk-ant-e2e-fake-key");
     await page.fill("#provider-base-url", `http://localhost:${port}`);
     await page.getByRole("button", { name: "Save key" }).click();
@@ -238,6 +239,7 @@ test("why did this fail: Claude points at the step, replay opens with the fix", 
   try {
     await signUp(page);
     const key = await createKey(page);
+    await page.goto("/settings?tab=provider");
     await page.fill("#provider-key", "sk-ant-e2e-fake-key");
     await page.fill("#provider-base-url", `http://localhost:${port}`);
     await page.getByRole("button", { name: "Save key" }).click();

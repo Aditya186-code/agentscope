@@ -356,7 +356,7 @@ export function TimeChart({
             {ticks.map((i, j) => (
               <span
                 key={i}
-                className={`absolute whitespace-nowrap ${j === 0 ? "" : j === ticks.length - 1 ? "-translate-x-full" : "-translate-x-1/2"}`}
+                className={`absolute whitespace-nowrap ${j === 0 ? "" : j === ticks.length - 1 ? "-translate-x-full" : "-translate-x-1/2 max-sm:hidden"}`}
                 style={{ left: j === 0 ? 0 : `${((i + 0.5) / Math.max(n, 1)) * 100}%` }}
               >
                 {times[i] !== undefined ? label(times[i] as number) : ""}
